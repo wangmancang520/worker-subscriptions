@@ -1,4 +1,4 @@
-import {parseNodes,PROTOCOLS,protocolOf,splitNodeName,readNodeLine,writeNodeLine,duplicateNames} from './nodes.js';
+import {parseNodes,supportsCdnAddress,PROTOCOLS,protocolOf,splitNodeName,readNodeLine,writeNodeLine,duplicateNames} from './nodes.js';
 import {CHOICES,EXTRAS,DEFAULT_TEMPLATE,decodeTemplate,encodeTemplate,extraState} from './templates.js';
 import {describeGroup} from './groups.js';
 import {zh,en} from './i18n.js';
@@ -152,25 +152,48 @@ function renderPreview(data=preview) {
 const rows=()=>[...$('node-list').children];
 const fields=row=>({row,name:row.querySelector('.node-name'),link:row.querySelector('.node-link'),toggle:row.querySelector('.node-toggle'),cdn:row.querySelector('.cdn-toggle'),address:row.querySelector('.cdn-address')});
 function createRow({name='',link='',enabled=true,cdnAddress=null}={}) {
-  const row=document.createElement('div');row.className='node-row';row.setAttribute('role','listitem');
-  const handle=document.createElement('button');handle.type='button';handle.className='link node-handle';
-  handle.innerHTML='<svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg>';
-  const index=document.createElement('span');index.className='node-index';index.setAttribute('aria-hidden','true');
-  const nameInput=document.createElement('input');nameInput.className='node-name';nameInput.maxLength=64;nameInput.autocomplete='off';nameInput.spellcheck=false;nameInput.value=name;
-  const linkInput=document.createElement('textarea');linkInput.className='node-link';linkInput.rows=2;linkInput.wrap='soft';linkInput.autocomplete='off';linkInput.spellcheck=false;linkInput.value=link;
-  linkInput.placeholder='vless:// · hysteria2:// · ss:// …';
-  const toggle=document.createElement('input');toggle.type='checkbox';toggle.className='node-toggle';toggle.checked=enabled;
-  const remove=document.createElement('button');remove.type='button';remove.className='link node-remove';remove.textContent='×';
-  const error=document.createElement('p');error.className='node-error';error.id=`node-error-${++rowId}`;error.hidden=true;
-  nameInput.setAttribute('aria-describedby',error.id);linkInput.setAttribute('aria-describedby',error.id);
-  const cdnControls=document.createElement('div');cdnControls.className='cdn-controls';
-  const label=document.createElement('label'),cdn=document.createElement('input'),caption=document.createElement('span');
-  cdn.type='checkbox';cdn.className='cdn-toggle';cdn.checked=cdnAddress!==null;
-  caption.dataset.t='cdnToggle';caption.textContent=t('cdnToggle');label.append(cdn,caption);
-  const address=document.createElement('input');address.className='cdn-address';address.value=cdnAddress??'';
-  address.autocomplete='off';address.spellcheck=false;address.setAttribute('list','cdn-addresses');
-  address.setAttribute('aria-describedby',error.id);cdnControls.append(label,address);
-  row.append(handle,index,nameInput,linkInput,toggle,remove,cdnControls,error);return row;
+  const row=$('node-template').content.firstElementChild.cloneNode(true);
+  const inputs=fields(row);
+  inputs.name.value=name;
+  inputs.link.value=link;
+  inputs.toggle.checked=enabled;
+  inputs.cdn.checked=cdnAddress!==null;
+  inputs.address.value=cdnAddress??'';
+  const details=row.querySelector('.node-details'), error=row.querySelector('.node-error');
+  details.id=`node-details-${++rowId}`;
+  error.id=`node-error-${rowId}`;
+  const disclosure=row.querySelector('.node-disclosure');
+  disclosure.setAttribute('aria-controls',details.id);
+  for(const control of [inputs.name,inputs.link,inputs.address,disclosure])control.setAttribute('aria-describedby',error.id);
+  for(const el of row.querySelectorAll('[data-t]'))el.textContent=t(el.dataset.t);
+  setExpanded(row,!link);
+  return row;
+}
+function setExpanded(row,open) {
+  row.querySelector('.node-details').hidden=!open;
+  row.querySelector('.node-disclosure').setAttribute('aria-expanded',String(open));
+}
+function openRow(row,selector) {
+  for(const item of rows())setExpanded(item,item===row);
+  if(selector)row.querySelector(selector).focus();
+}
+// Cache only the display metadata for each current link during editing.
+const rowMetadata=new WeakMap();
+function metadataFor(row,link) {
+  const cached=rowMetadata.get(row);
+  if(cached?.link===link)return cached;
+  let protocol=PROTOCOLS[protocolOf(link)]||'',cdnEligible=false;
+  if(link){
+    try {
+      const [proxy]=parseNodes(link);
+      const transport=proxy['reality-opts']?'Reality':proxy.network?.toUpperCase();
+      if(transport)protocol+=` · ${transport}`;
+      cdnEligible=supportsCdnAddress(proxy);
+    }catch { /* Validation reports incomplete or invalid links below the row. */ }
+  }
+  const metadata={link,protocol,cdnEligible};
+  rowMetadata.set(row,metadata);
+  return metadata;
 }
 function setRows(list) {$('node-list').replaceChildren(...(list.length?list:[{}]).map(createRow));}
 const rowsFromText=(text,addresses)=>String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map((line,i)=>({...readNodeLine(line),cdnAddress:addresses[i]??null}));
@@ -190,7 +213,11 @@ function validate() {
     address.hidden=!cdn.checked;address.disabled=busy||!cdn.checked;
     address.placeholder=t('cdnPlaceholder');address.setAttribute('aria-label',t('cdnAddress',i+1));
     cdn.setAttribute('aria-label',t('cdnNode',i+1));
-    row.querySelector('.node-index').textContent=i+1;row.classList.remove('invalid');row.classList.toggle('off',!toggle.checked);
+    const metadata=metadataFor(row,link.value.trim());
+    row.querySelector('.node-protocol').textContent=metadata.protocol;
+    row.querySelector('.node-title').textContent=name.value.trim()||t('nodeRef',i+1);
+    row.querySelector('.cdn-controls').hidden=!metadata.cdnEligible&&!cdn.checked;
+    row.classList.remove('invalid');row.classList.toggle('off',!toggle.checked);
     toggle.setAttribute('aria-label',t('toggleNode',i+1));toggle.title=t(toggle.checked?'enabledTip':'disabledTip');
     const error=row.querySelector('.node-error');error.hidden=true;error.textContent='';
     name.removeAttribute('aria-invalid');link.removeAttribute('aria-invalid');
@@ -203,7 +230,10 @@ function validate() {
   const off=linked.filter(e=>!e.enabled).length;
   $('node-count').textContent=linked.length?[nodeCount(linked.length),...(off?[t('disabledCount',off)]:[]),...Object.entries(counts).map(([type,n])=>`${PROTOCOLS[type]} ${n}`)].join(' · '):'';
   // Blank names become <protocol>-<position>, as in parseNodes.
-  linked.forEach((entry,i)=>{if(!entry.name)entry.row.querySelector('.node-name').placeholder=`${t('autoName')}${protocolOf(entry.link)||'node'}-${i+1}`;});
+  linked.forEach((entry,i)=>{
+    const autoName=`${protocolOf(entry.link)||'node'}-${i+1}`;
+    entry.row.querySelector('.node-title').textContent=entry.name||autoName;
+    if(!entry.name)entry.row.querySelector('.node-name').placeholder=`${t('autoName')}${autoName}`;});
   const messages=[];
   for(const entry of missing)showRowError(entry.row,t('missingLink'),'link');
   if(missing.length)messages.push(t('missingLinks'));
@@ -227,10 +257,10 @@ function validate() {
   $('add-node').disabled=busy||all.length>=MAX_NODES;
   $('save').disabled=busy||!valid||!decodeTemplate(selectedTemplate);updateDirty();schedulePreview();return valid;
 }
-function addRows(list,after,focus='name') {
+function addRows(list,after,focus='link') {
   const created=list.map(createRow);
   if(after)after.after(...created);else $('node-list').append(...created);
-  validate();created.at(-1)?.querySelector(focus==='link'?'.node-link':'.node-name').focus();
+  validate();openRow(created.at(-1),focus==='link'?'.node-link':'.node-name');
 }
 function setBusy(value){busy=value;for(const id of ['open','create','key-input','nodes-back'])$(id).disabled=value;renderTemplates();$('node-list').querySelectorAll('input,textarea,button').forEach(el=>el.disabled=value);validate();}
 function updateDirty(){dirty=composed!==savedNodes||JSON.stringify(cdnAddresses)!==JSON.stringify(savedCdnAddresses)||selectedTemplate!==savedTemplate;}
@@ -254,11 +284,12 @@ $('create').onclick=()=>{
   if(busy)return;
   secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');revision=0;selectedTemplate=DEFAULT_TEMPLATE;
   setRows([]);savedNodes='';savedCdnAddresses=[];savedTemplate=DEFAULT_TEMPLATE;
-  renderTemplates();validate();dirty=false;go('nodes');
+  renderTemplates();validate();dirty=false;go('nodes');rows()[0].querySelector('.node-link').focus();
 };
 $('access-form').onsubmit=e=>{e.preventDefault();if(!busy)load($('key-input').value.trim());};
 $('node-list').addEventListener('input',event=>{
   const input=event.target;
+  if(input.matches('.node-link'))input.style.removeProperty('min-height');
   // A row stores one URL. Soft wrapping is visual; discard line breaks from drops or mobile keyboards.
   if(input.matches('.node-link') && input.value.includes('\n')){
     const caret=input.value.slice(0,input.selectionStart).replaceAll('\n','').length;
@@ -272,6 +303,9 @@ $('node-list').addEventListener('change',event=>{
   const {name,link}=fields(event.target.closest('.node-row')),value=link.value.trim();
   if(!value.includes('#'))return;
   const split=splitNodeName(value);if(split.link===value)return;
+  // Moving the fragment on blur can remove a wrapped line mid-click.
+  // Keep the editor height until the next edit so the clicked control stays put.
+  link.style.minHeight=`${link.offsetHeight}px`;
   if(!name.value.trim())name.value=split.name;link.value=split.link;validate();
 });
 // Pasting several links fills one row each; a single link into an empty field also takes its name.
@@ -286,16 +320,23 @@ $('node-list').addEventListener('paste',event=>{
   if(entries.length)addRows(entries,row,'link');else validate();
 });
 $('node-list').addEventListener('click',event=>{
+  const disclosure=event.target.closest('.node-disclosure');
+  if(disclosure){
+    const row=disclosure.closest('.node-row');
+    if(disclosure.getAttribute('aria-expanded')==='true')setExpanded(row,false);
+    else openRow(row);
+    return;
+  }
   const button=event.target.closest('.node-remove');if(!button)return;
   const row=button.closest('.node-row'),next=row.nextElementSibling||row.previousElementSibling;
-  if(!next){setRows([]);validate();rows()[0].querySelector('.node-name').focus();return;}
-  row.remove();validate();next.querySelector('.node-name').focus();
+  if(!next){setRows([]);validate();rows()[0].querySelector('.node-link').focus();return;}
+  row.remove();validate();next.querySelector('.node-disclosure').focus();
 });
 // Enter moves to the next node (adding one at the end) instead of saving.
 $('node-list').addEventListener('keydown',event=>{
   if(event.key!=='Enter'||event.isComposing||!event.target.matches('input,textarea'))return;
   event.preventDefault();const row=event.target.closest('.node-row');
-  if(row.nextElementSibling)row.nextElementSibling.querySelector('.node-name').focus();else if(rows().length<MAX_NODES)addRows([{}],row);
+  if(row.nextElementSibling)openRow(row.nextElementSibling,'.node-name');else if(rows().length<MAX_NODES)addRows([{}],row);
 });
 $('add-node').onclick=()=>addRows([{}]);
 // Sorting: drag a row by its handle (mouse, pen or touch), or focus the handle

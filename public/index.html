@@ -20,7 +20,24 @@
 <h1 id="nodes-title" tabindex="-1" data-t="nodesTitle">Nodes and template</h1>
 <form id="editor">
 <div class="label-row"><span id="nodes-label" class="field-label" data-t="nodeList">Nodes</span><span id="node-count" class="muted" aria-live="polite"></span></div>
-<div class="node-head" aria-hidden="true"><span></span><span></span><span data-t="nameCol">Name</span><span data-t="linkCol">Link</span><span data-t="enableCol">On</span><span></span></div>
+<template id="node-template">
+  <div class="node-row" role="listitem">
+    <div class="node-bar">
+      <button type="button" class="link node-handle"><svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><path fill="currentColor" d="M1 1h3v3H1zm5 0h3v3H6zM1 7h3v3H1zm5 0h3v3H6zM1 13h3v3H1zm5 0h3v3H6z"/></svg></button>
+      <button type="button" class="node-disclosure" aria-expanded="false"><span class="node-title"></span><span class="node-protocol"></span><span class="node-chevron" aria-hidden="true"></span></button>
+      <input type="checkbox" class="node-toggle">
+    </div>
+    <div class="node-details" hidden>
+      <label><span data-t="nameCol"></span><input class="node-name" maxlength="64" autocomplete="off" spellcheck="false"></label>
+      <label><span data-t="linkCol"></span><textarea class="node-link" rows="2" wrap="soft" autocomplete="off" spellcheck="false" placeholder="vless:// · hysteria2:// · ss:// …"></textarea></label>
+      <div class="node-actions">
+        <div class="cdn-controls" hidden><label><input type="checkbox" class="cdn-toggle"><span data-t="cdnToggle"></span></label><input class="cdn-address" list="cdn-addresses" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="link node-remove" data-t="removeAction"></button>
+      </div>
+    </div>
+    <p class="node-error" hidden></p>
+  </div>
+</template>
 <datalist id="cdn-addresses"></datalist>
 <div id="node-list" class="node-list" role="list" aria-labelledby="nodes-label" aria-describedby="validation limit"></div>
 <div class="node-tools"><button id="add-node" type="button" data-t="addNode">Add node</button></div>
