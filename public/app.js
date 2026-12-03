@@ -157,7 +157,7 @@ function createRow({name='',link='',enabled=true,cdnAddress=null}={}) {
   handle.innerHTML='<svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg>';
   const index=document.createElement('span');index.className='node-index';index.setAttribute('aria-hidden','true');
   const nameInput=document.createElement('input');nameInput.className='node-name';nameInput.maxLength=64;nameInput.autocomplete='off';nameInput.spellcheck=false;nameInput.value=name;
-  const linkInput=document.createElement('input');linkInput.className='node-link';linkInput.autocomplete='off';linkInput.spellcheck=false;linkInput.value=link;
+  const linkInput=document.createElement('textarea');linkInput.className='node-link';linkInput.rows=2;linkInput.wrap='soft';linkInput.autocomplete='off';linkInput.spellcheck=false;linkInput.value=link;
   linkInput.placeholder='vless:// · hysteria2:// · ss:// …';
   const toggle=document.createElement('input');toggle.type='checkbox';toggle.className='node-toggle';toggle.checked=enabled;
   const remove=document.createElement('button');remove.type='button';remove.className='link node-remove';remove.textContent='×';
@@ -232,7 +232,7 @@ function addRows(list,after,focus='name') {
   if(after)after.after(...created);else $('node-list').append(...created);
   validate();created.at(-1)?.querySelector(focus==='link'?'.node-link':'.node-name').focus();
 }
-function setBusy(value){busy=value;for(const id of ['open','create','key-input','nodes-back'])$(id).disabled=value;renderTemplates();$('node-list').querySelectorAll('input,button').forEach(el=>el.disabled=value);validate();}
+function setBusy(value){busy=value;for(const id of ['open','create','key-input','nodes-back'])$(id).disabled=value;renderTemplates();$('node-list').querySelectorAll('input,textarea,button').forEach(el=>el.disabled=value);validate();}
 function updateDirty(){dirty=composed!==savedNodes||JSON.stringify(cdnAddresses)!==JSON.stringify(savedCdnAddresses)||selectedTemplate!==savedTemplate;}
 async function load(key) {
   if(!validKey(key)){toast('invalidKey',true);return;}
@@ -257,7 +257,15 @@ $('create').onclick=()=>{
   renderTemplates();validate();dirty=false;go('nodes');
 };
 $('access-form').onsubmit=e=>{e.preventDefault();if(!busy)load($('key-input').value.trim());};
-$('node-list').addEventListener('input',validate);
+$('node-list').addEventListener('input',event=>{
+  const input=event.target;
+  // A row stores one URL. Soft wrapping is visual; discard line breaks from drops or mobile keyboards.
+  if(input.matches('.node-link') && input.value.includes('\n')){
+    const caret=input.value.slice(0,input.selectionStart).replaceAll('\n','').length;
+    input.value=input.value.replaceAll('\n','');input.setSelectionRange(caret,caret);
+  }
+  validate();
+});
 // Move a pasted or typed "#name" out of the link once the field is left.
 $('node-list').addEventListener('change',event=>{
   if(!event.target.matches('.node-link'))return;
@@ -285,7 +293,7 @@ $('node-list').addEventListener('click',event=>{
 });
 // Enter moves to the next node (adding one at the end) instead of saving.
 $('node-list').addEventListener('keydown',event=>{
-  if(event.key!=='Enter'||event.isComposing||!event.target.matches('input'))return;
+  if(event.key!=='Enter'||event.isComposing||!event.target.matches('input,textarea'))return;
   event.preventDefault();const row=event.target.closest('.node-row');
   if(row.nextElementSibling)row.nextElementSibling.querySelector('.node-name').focus();else if(rows().length<MAX_NODES)addRows([{}],row);
 });
