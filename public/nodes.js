@@ -22,7 +22,7 @@ const errors = {
   "不支持该 UDP 中继模式": "Unsupported UDP relay mode",
   "不支持该 XHTTP 模式": "Unsupported XHTTP mode",
   "优选地址需为 IPv4、IPv6 或域名": "Enter an IPv4 address, IPv6 address, or hostname",
-  "CDN 优选仅支持 TLS + WebSocket 的 VLESS、VMess 和 Trojan": "CDN address overrides require VLESS, VMess, or Trojan with TLS and WebSocket",
+  "CDN 优选支持 TLS + WebSocket（VLESS、VMess、Trojan）或 TLS + XHTTP（VLESS）": "CDN address overrides require TLS and WebSocket (VLESS, VMess, Trojan) or TLS and XHTTP (VLESS)",
   "优选地址设置与节点列表不匹配": "CDN address settings do not match the node list"
 };
 function englishError(message) {
@@ -32,21 +32,23 @@ function englishError(message) {
 
 export const PROTOCOLS = {vless:'VLESS', trojan:'Trojan', hysteria2:'Hysteria2', tuic:'TUIC', vmess:'VMess', ss:'Shadowsocks'};
 const ALIASES = {hy2:'hysteria2'};
-export const protocolOf = line => { const scheme = line.trim().split(':')[0].toLowerCase(); return ALIASES[scheme] || (scheme in PROTOCOLS ? scheme : null); };
+// Markdown sometimes escapes the colon in a pasted share link.
+const normalizeScheme = link => link.replace(/^([a-z][a-z0-9+.-]*)\\:(?=\/\/)/i, '$1:');
+export const protocolOf = line => { const scheme = normalizeScheme(line.trim()).split(':')[0].toLowerCase(); return ALIASES[scheme] || (scheme in PROTOCOLS ? scheme : null); };
 
 // Node names live in the link itself: the #fragment, or `ps` inside a VMess
 // payload without one. The editor shows them in a separate field and writes
 // them back as a fragment, which takes precedence for VMess too.
 function vmessPs(link) { try { const data = JSON.parse(base64(link.slice(8))); return data && data.ps ? String(data.ps).trim() : ''; } catch { return ''; } }
 export function splitNodeName(line) {
-  const text = String(line).trim(), at = text.indexOf('#');
+  const text = normalizeScheme(String(line).trim()), at = text.indexOf('#');
   if (at < 0) return {name: protocolOf(text) === 'vmess' ? vmessPs(text) : '', link: text};
   try { return {name: decodeURIComponent(text.slice(at + 1)).trim(), link: text.slice(0, at)}; }
   catch { return {name: '', link: text}; }
 }
 // Encodes only what would break parsing, so stored links stay readable.
 export function joinNodeName(name, link) {
-  const base = String(link).trim(), label = String(name).trim();
+  const base = normalizeScheme(String(link).trim()), label = String(name).trim();
   if (!base) return '';
   // An empty fragment keeps a VMess `ps` from coming back once the name is cleared.
   return label || protocolOf(base) === 'vmess' ? `${base}#${label.replace(/[%#\s]/g, encodeURIComponent)}` : base;
@@ -276,13 +278,25 @@ function normalizeCdnAddress(value) {
   throw new Error('优选地址需为 IPv4、IPv6 或域名');
 }
 
+export function supportsCdnAddress(proxy) {
+  const websocket = proxy.network === 'ws' && ['vless', 'vmess', 'trojan'].includes(proxy.type);
+  const xhttp = proxy.network === 'xhttp' && proxy.type === 'vless';
+  return (websocket || xhttp) && proxy.tls && !proxy['reality-opts'];
+}
+
 function applyCdnAddress(proxy, address) {
-  if (!['vless', 'vmess', 'trojan'].includes(proxy.type) || proxy.network !== 'ws' ||
-    !proxy.tls || proxy['reality-opts']) {
-    throw new Error('CDN 优选仅支持 TLS + WebSocket 的 VLESS、VMess 和 Trojan');
+  if (!supportsCdnAddress(proxy)) {
+    throw new Error('CDN 优选支持 TLS + WebSocket（VLESS、VMess、Trojan）或 TLS + XHTTP（VLESS）');
   }
   const target = normalizeCdnAddress(address);
   if (target === proxy.server) return;
+  if (proxy.network === 'xhttp') {
+    // XHTTP defaults its HTTP host to servername. Pinning the TLS name
+    // preserves that default as well as any explicit xhttp-opts.host.
+    proxy.servername ||= proxy.server;
+    proxy.server = target;
+    return;
+  }
   const headers = proxy['ws-opts'].headers ??= {};
   // Resolve the original Mihomo WebSocket defaults before changing the dial host.
   if (proxy.type === 'trojan') {
@@ -308,7 +322,7 @@ export function parseNodes(text, language = 'zh', {unique = false, cdnAddresses 
   }
   const names = new Set(['DIRECT', 'REJECT']), seen = new Map();
   const nodes = lines.map((raw, i) => {
-    const enabled = !raw.startsWith('#'), line = enabled ? raw : raw.replace(/^#\s*/, '');
+    const enabled = !raw.startsWith('#'), line = normalizeScheme(enabled ? raw : raw.replace(/^#\s*/, ''));
     try {
       if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(line)) throw new Error('节点链接格式无效');
       const type = protocolOf(line);

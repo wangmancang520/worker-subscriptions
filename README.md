@@ -126,7 +126,7 @@ npm test
 4. 复制订阅链接，在 Mihomo 客户端中选择「从 URL 导入」。结果页同时提供密钥与直达编辑网址，默认遮罩显示。
 5. 以后通过编辑网址或密钥打开配置，修改并保存，在客户端更新原订阅即可。
 
-使用 Cloudflare CDN 的节点可逐行勾选「使用 Cloudflare 优选地址」，填写 IPv4、IPv6 或域名，也可复用同一订阅中已填写的地址。首版支持 VLESS、VMess、Trojan 的 TLS + WebSocket。预览显示每个启用节点实际发生的地址替换。直连节点默认使用原地址，即使与 CDN 节点共用域名也可独立配置。
+使用 Cloudflare CDN 的节点可逐行勾选「使用 Cloudflare 优选地址」，填写 IPv4、IPv6 或域名，也可复用同一订阅中已填写的地址。支持 VLESS、VMess、Trojan 的 TLS + WebSocket，以及 VLESS 的 TLS + XHTTP（含 packet-up 模式）。预览显示每个启用节点实际发生的地址替换。直连节点默认使用原地址，即使与 CDN 节点共用域名也可独立配置。
 
 右上角可切换中文 / English，以及跟随系统 / 浅色 / 深色主题。首次访问时，简体中文浏览器使用中文，其余语言使用英语。浏览器只保存语言和主题偏好，不保存节点与密钥。
 
@@ -142,7 +142,7 @@ npm test
 - Shadowsocks（SIP002、明文 userinfo 的 2022 加密、旧版整段 base64）：AEAD、2022-blake3 及常见流加密；插件支持 obfs-local / simple-obfs 与 v2ray-plugin（websocket）。
 - 支持 SNI、指纹、ALPN、WS Host/path、gRPC serviceName、XHTTP host/path/mode、Reality public-key/short-id。
 - 每份最多 200 节点，请求最大 128 KiB。错误行或未知参数直接拒绝，避免悄悄生成错误配置。
-- 暂不支持 Hysteria v1、ShadowsocksR、WireGuard、远程订阅 URL、XHTTP 和其他客户端格式。不支持旧版 Clash 内核中的 VLESS。
+- 暂不支持 Hysteria v1、ShadowsocksR、WireGuard、远程订阅 URL 和其他客户端格式。不支持旧版 Clash 内核中的 VLESS。
 - JSON 形式输出 YAML 1.2 配置（文件名 `.yaml`），由 Mihomo 解析。
 
 ## ACL4SSR 模板

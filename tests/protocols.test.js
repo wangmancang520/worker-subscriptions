@@ -164,3 +164,20 @@ test('CDN overrides preserve WebSocket identity per protocol and validate opted-
   assert.deepEqual(changes,[]);
   assert.throws(()=>parseNodes(vless,'en',{cdnAddresses:[null,'edge.example']}),/do not match/);
 });
+
+test('VLESS XHTTP packet-up CDN override preserves the HTTP and TLS identities', () => {
+  const base = `vless://${uuid}@origin.example:443?encryption=none&security=tls&alpn=h2&type=xhttp&path=%2Fupload&mode=packet-up`;
+  for (const extra of ['', '&host=http.example', '&sni=tls.example', '&host=http.example&sni=tls.example']) {
+    const link = base + extra;
+    const mixed = [link.replace('vless:', 'vless\\:')+'#CDN', link+'#Direct'].join('\n');
+    const [cdn,direct] = parseNodes(mixed,'en',{cdnAddresses:['203.0.113.10',null]});
+    assert.deepEqual(direct,parseNodes(link+'#Direct')[0]);
+    assert.deepEqual(cdn,{...direct,name:'节点 · CDN',server:'203.0.113.10',servername:direct.servername || 'origin.example'});
+    assert.deepEqual(cdn.alpn,['h2']);
+    assert.equal(cdn['xhttp-opts'].mode,'packet-up');
+    assert.equal(cdn['xhttp-opts'].path,'/upload');
+  }
+  for (const security of ['none', 'reality&pbk=test']) {
+    assert.throws(()=>parseNodes(base.replace('security=tls','security='+security),'en',{cdnAddresses:['edge.example']}),/CDN address/);
+  }
+});
