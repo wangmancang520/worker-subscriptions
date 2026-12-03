@@ -10,11 +10,11 @@ export const providerKey = url => url.slice(ACL_BASE.length).replace(/\.list$/, 
 
 // template: the ACL4SSR base for the chosen size. Without templateId it is
 // used exactly as given (an upstream file).
-export function convert(nodes, template, templateId) {
+export function convert(nodes, template, templateId, nodeOptions) {
   const options = templateId === undefined ? null : decodeTemplate(templateId);
   if (templateId !== undefined && !options) throw new Error('未知模板');
   if (options) template = composeTemplate(template, options);
-  const proxies = parseNodes(nodes), groups = [], rules = [], providers = {};
+  const proxies = parseNodes(nodes, 'zh', nodeOptions), groups = [], rules = [], providers = {};
   for (const raw of template.split(/\r?\n/)) {
     const line = raw.trim();
     if (line.startsWith('custom_proxy_group=')) {

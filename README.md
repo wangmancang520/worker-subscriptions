@@ -126,6 +126,8 @@ npm test
 4. 复制订阅链接，在 Mihomo 客户端中选择「从 URL 导入」。结果页同时提供密钥与直达编辑网址，默认遮罩显示。
 5. 以后通过编辑网址或密钥打开配置，修改并保存，在客户端更新原订阅即可。
 
+使用 Cloudflare CDN 的节点可逐行勾选「使用 Cloudflare 优选地址」，填写 IPv4、IPv6 或域名，也可复用同一订阅中已填写的地址。首版支持 VLESS、VMess、Trojan 的 TLS + WebSocket。预览显示每个启用节点实际发生的地址替换。直连节点默认使用原地址，即使与 CDN 节点共用域名也可独立配置。
+
 右上角可切换中文 / English，以及跟随系统 / 浅色 / 深色主题。首次访问时，简体中文浏览器使用中文，其余语言使用英语。浏览器只保存语言和主题偏好，不保存节点与密钥。
 
 访问密钥就是读写凭证，没有另外的账号密码。订阅地址包含同一个访问密钥，持有订阅地址的人也能编辑节点。请使用默认随机访问密钥，不要公开地址。数据库只存访问密钥的 SHA-256，节点内容存储在你自己的 D1 中；这不是端到端加密。页面不将节点写入 localStorage，不引入第三方脚本，响应禁止缓存并禁用 Referrer。不要在 Cloudflare 访问日志中公开含访问密钥的路径。公开部署建议为 `/api/*` 配置 Cloudflare 限流，避免陌生人批量创建数据。
@@ -188,8 +190,10 @@ ACL4SSR 原版没有的直连规则，可在任何规模上勾选。规则排在
 | `migrations/` | D1 表结构 |
 | `GET /api/profiles/:secret` | 读取节点、模板及版本 |
 | `POST /api/preview` | 按节点和模板预览订阅分组（同源） |
-| `PUT /api/profiles/:secret` | `{nodes, revision, template}`，创建 revision=0，更新使用读取到的版本 |
+| `PUT /api/profiles/:secret` | `{nodes, revision, template, cdnAddresses}`，创建 revision=0，更新使用读取到的版本 |
 | `GET /:secret/sub` | 当前节点的 Mihomo 配置 |
+
+`cdnAddresses` 与非空节点行一一对应（含停用行），每项为优选地址或 `null`，空数组表示全部关闭。
 
 API 不提供公开用户列表。写操作要求同源 Origin，版本不匹配返回 409。前后端在源代码与职责上分离，通过 HTTP API 通信；同源部署便于保护写入接口。
 

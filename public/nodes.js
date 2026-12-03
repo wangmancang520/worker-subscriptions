@@ -20,7 +20,10 @@ const errors = {
   "不支持该插件": "Unsupported plugin",
   "不支持该拥塞控制": "Unsupported congestion control",
   "不支持该 UDP 中继模式": "Unsupported UDP relay mode",
-  "不支持该 XHTTP 模式": "Unsupported XHTTP mode"
+  "不支持该 XHTTP 模式": "Unsupported XHTTP mode",
+  "优选地址需为 IPv4、IPv6 或域名": "Enter an IPv4 address, IPv6 address, or hostname",
+  "CDN 优选仅支持 TLS + WebSocket 的 VLESS、VMess 和 Trojan": "CDN address overrides require VLESS, VMess, or Trojan with TLS and WebSocket",
+  "优选地址设置与节点列表不匹配": "CDN address settings do not match the node list"
 };
 function englishError(message) {
   return errors[message] || message.replace('暂不支持参数 ', 'Unsupported parameter: ').replace('暂不支持传输 ', 'Unsupported transport: ')
@@ -256,13 +259,53 @@ function shadowsocks(line) {
   return {proxy: p, name};
 }
 
+function normalizeCdnAddress(value) {
+  const address = typeof value === 'string' ? value.trim() : '';
+  if (address.includes(':')) {
+    const ipv6 = address.replace(/^\[(.*)\]$/, '$1');
+    if (/^[\da-f:.]+$/i.test(ipv6)) {
+      try { return new URL(`http://[${ipv6}]/`).hostname.slice(1, -1); } catch {}
+    }
+  } else if (address.length <= 253 && address.includes('.') &&
+    address.split('.').every(label => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))) {
+    try {
+      const host = new URL(`http://${address}/`).hostname;
+      if (!/^[\d.]+$/.test(host) || host === address) return host;
+    } catch {}
+  }
+  throw new Error('优选地址需为 IPv4、IPv6 或域名');
+}
+
+function applyCdnAddress(proxy, address) {
+  if (!['vless', 'vmess', 'trojan'].includes(proxy.type) || proxy.network !== 'ws' ||
+    !proxy.tls || proxy['reality-opts']) {
+    throw new Error('CDN 优选仅支持 TLS + WebSocket 的 VLESS、VMess 和 Trojan');
+  }
+  const target = normalizeCdnAddress(address);
+  if (target === proxy.server) return;
+  const headers = proxy['ws-opts'].headers ??= {};
+  // Resolve the original Mihomo WebSocket defaults before changing the dial host.
+  if (proxy.type === 'trojan') {
+    proxy.sni ||= proxy.server;
+    headers.Host ||= proxy.sni;
+  } else {
+    proxy.servername ||= headers.Host || proxy.server;
+    headers.Host ||= proxy.server;
+  }
+  proxy.server = target;
+}
+
 // Returns the enabled nodes; disabled lines are still checked so they can be
 // re-enabled safely. Line numbers and automatic names count every line.
 // unique: reject clashing names (saving); otherwise number them (old profiles).
-export function parseNodes(text, language = 'zh', {unique = false} = {}) {
+export function parseNodes(text, language = 'zh', {unique = false, cdnAddresses = [], onCdnOverride} = {}) {
   if (typeof text !== 'string' || !text.trim()) throw new Error(language === 'zh' ? '请输入节点链接' : 'Enter at least one node link');
   const lines = text.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   if (lines.length > 200) throw new Error(language === 'zh' ? '最多保存 200 个节点' : 'Use no more than 200 nodes');
+  if (!Array.isArray(cdnAddresses) || (cdnAddresses.length && cdnAddresses.length !== lines.length)) {
+    const message = '优选地址设置与节点列表不匹配';
+    throw new Error(language === 'zh' ? message : englishError(message));
+  }
   const names = new Set(['DIRECT', 'REJECT']), seen = new Map();
   const nodes = lines.map((raw, i) => {
     const enabled = !raw.startsWith('#'), line = enabled ? raw : raw.replace(/^#\s*/, '');
@@ -278,6 +321,8 @@ export function parseNodes(text, language = 'zh', {unique = false} = {}) {
         proxy = type === 'hysteria2' ? hysteria2(u) : type === 'tuic' ? tuic(u) : vlessOrTrojan(u, type);
         name = decodeURIComponent(u.hash.slice(1));
       }
+      const originalServer = proxy.server;
+      if (cdnAddresses[i] !== undefined && cdnAddresses[i] !== null) applyCdnAddress(proxy, cdnAddresses[i]);
       let label = nodeLabel(name.trim(), type, i);
       if (!enabled) return null;
       if (unique) {
@@ -288,6 +333,7 @@ export function parseNodes(text, language = 'zh', {unique = false} = {}) {
       const base = label; let n = 2;
       while (names.has(label)) label = `${base} (${n++})`;
       names.add(label);
+      if (proxy.server !== originalServer) onCdnOverride?.({name: label, from: originalServer, to: proxy.server});
       return {name: label, ...proxy};
     } catch (e) { const message = e instanceof URIError ? '链接包含无效的编码字符' : e.message; throw new Error(language === 'zh' ? `第 ${i + 1} 行：${message}` : `Line ${i + 1}: ${englishError(message)}`); }
   }).filter(Boolean);

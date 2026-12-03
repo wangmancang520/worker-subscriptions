@@ -10,6 +10,7 @@ let theme = preferences.get('nodebook-theme') || 'system';
 if (!['system','light','dark'].includes(theme)) theme = 'system';
 let view = 'access', secret = '', revision = 0, busy = false, dirty = false, selectedTemplate = DEFAULT_TEMPLATE, parsed = [], toastTimer;
 let savedNodes = '', savedTemplate = DEFAULT_TEMPLATE, composed = '', rowId = 0;
+let cdnAddresses = [], savedCdnAddresses = [];
 const MAX_NODES = 200;
 const t = (key,n) => {const text=(language === 'zh' ? zh : en)[key] || key;return n===undefined?text:text.replace('{n}',n);};
 const nodeCount = n => `${n} ${language === 'en' && n === 1 ? 'node' : t('count')}`;
@@ -101,11 +102,11 @@ let preview=null,previewKey='',previewTimer,previewRequest;
 function schedulePreview(delay=500){clearTimeout(previewTimer);previewTimer=setTimeout(loadPreview,delay);}
 async function loadPreview() {
   if($('nodes').hidden)return;
-  const key=JSON.stringify([composed,selectedTemplate]);if(key===previewKey)return;previewKey=key;
+  const key=JSON.stringify([composed,selectedTemplate,cdnAddresses]);if(key===previewKey)return;previewKey=key;
   previewRequest?.abort();const request=previewRequest=new AbortController();
   $('preview').setAttribute('aria-busy','true');$('preview-summary').textContent=t('previewLoading');
   try {
-    const response=await fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,template:selectedTemplate}),signal:request.signal});
+    const response=await fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,cdnAddresses,template:selectedTemplate}),signal:request.signal});
     if(!response.ok)throw new Error(String(response.status));
     renderPreview(await response.json());
   }catch{
@@ -122,6 +123,11 @@ function renderPreview(data=preview) {
     const name=document.createElement('strong');name.textContent=t(`extra_${tweak.id}`);
     line.append(name,` · ${t('previewTweakRules',tweak.rules)}`);return line;
   }));
+  for (const change of data.cdnChanges || []) {
+    const line=document.createElement('p');line.className='preview-tweak';
+    line.textContent=`${change.name} · ${change.from} → ${change.to}`;
+    $('preview-tweaks').append(line);
+  }
   const groups=new Set(data.groups.map(g=>g.name));
   $('preview-groups').replaceChildren(...data.groups.map(group=>{
     const card=document.createElement('article');card.className='group-card';
@@ -144,8 +150,8 @@ function renderPreview(data=preview) {
 // Each node is a row with separate name and link fields; together they are
 // stored as one link per line with the name as its #fragment.
 const rows=()=>[...$('node-list').children];
-const fields=row=>({row,name:row.querySelector('.node-name'),link:row.querySelector('.node-link'),toggle:row.querySelector('.node-toggle')});
-function createRow({name='',link='',enabled=true}={}) {
+const fields=row=>({row,name:row.querySelector('.node-name'),link:row.querySelector('.node-link'),toggle:row.querySelector('.node-toggle'),cdn:row.querySelector('.cdn-toggle'),address:row.querySelector('.cdn-address')});
+function createRow({name='',link='',enabled=true,cdnAddress=null}={}) {
   const row=document.createElement('div');row.className='node-row';row.setAttribute('role','listitem');
   const handle=document.createElement('button');handle.type='button';handle.className='link node-handle';
   handle.innerHTML='<svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true"><circle cx="2" cy="2" r="1.5"/><circle cx="8" cy="2" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="14" r="1.5"/><circle cx="8" cy="14" r="1.5"/></svg>';
@@ -157,15 +163,22 @@ function createRow({name='',link='',enabled=true}={}) {
   const remove=document.createElement('button');remove.type='button';remove.className='link node-remove';remove.textContent='×';
   const error=document.createElement('p');error.className='node-error';error.id=`node-error-${++rowId}`;error.hidden=true;
   nameInput.setAttribute('aria-describedby',error.id);linkInput.setAttribute('aria-describedby',error.id);
-  row.append(handle,index,nameInput,linkInput,toggle,remove,error);return row;
+  const cdnControls=document.createElement('div');cdnControls.className='cdn-controls';
+  const label=document.createElement('label'),cdn=document.createElement('input'),caption=document.createElement('span');
+  cdn.type='checkbox';cdn.className='cdn-toggle';cdn.checked=cdnAddress!==null;
+  caption.dataset.t='cdnToggle';caption.textContent=t('cdnToggle');label.append(cdn,caption);
+  const address=document.createElement('input');address.className='cdn-address';address.value=cdnAddress??'';
+  address.autocomplete='off';address.spellcheck=false;address.setAttribute('list','cdn-addresses');
+  address.setAttribute('aria-describedby',error.id);cdnControls.append(label,address);
+  row.append(handle,index,nameInput,linkInput,toggle,remove,cdnControls,error);return row;
 }
 function setRows(list) {$('node-list').replaceChildren(...(list.length?list:[{}]).map(createRow));}
-const rowsFromText=text=>String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map(readNodeLine);
+const rowsFromText=(text,addresses)=>String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map((line,i)=>({...readNodeLine(line),cdnAddress:addresses[i]??null}));
 // A name typed after # in the link field wins only when the name field is empty.
-function effective({name,link,toggle}) {
+function effective({name,link,toggle,cdn,address}) {
   let value=link.value.trim(),label=name.value.trim();const enabled=toggle.checked;
   if(value.includes('#')){const split=splitNodeName(value);if(split.link!==value){value=split.link;label||=split.name;}}
-  return {name:label,link:value,enabled};
+  return {name:label,link:value,enabled,cdnAddress:cdn.checked?address.value.trim():null};
 }
 function showRowError(row,message,field) {
   const error=row.querySelector('.node-error');error.textContent=error.hidden?message:`${error.textContent}${language==='zh'?'；':'; '}${message}`;error.hidden=false;
@@ -173,7 +186,10 @@ function showRowError(row,message,field) {
 }
 function validate() {
   const all=rows().map(fields),counts={};
-  all.forEach(({row,name,link,toggle},i)=>{
+  all.forEach(({row,name,link,toggle,cdn,address},i)=>{
+    address.hidden=!cdn.checked;address.disabled=busy||!cdn.checked;
+    address.placeholder=t('cdnPlaceholder');address.setAttribute('aria-label',t('cdnAddress',i+1));
+    cdn.setAttribute('aria-label',t('cdnNode',i+1));
     row.querySelector('.node-index').textContent=i+1;row.classList.remove('invalid');row.classList.toggle('off',!toggle.checked);
     toggle.setAttribute('aria-label',t('toggleNode',i+1));toggle.title=t(toggle.checked?'enabledTip':'disabledTip');
     const error=row.querySelector('.node-error');error.hidden=true;error.textContent='';
@@ -181,7 +197,7 @@ function validate() {
     name.setAttribute('aria-label',t('nameAria',i+1));link.setAttribute('aria-label',t('linkAria',i+1));
     row.querySelector('.node-remove').setAttribute('aria-label',t('removeNode',i+1));row.querySelector('.node-handle').setAttribute('aria-label',t('moveNode',i+1));name.placeholder=t('namePlaceholder');
   });
-  const filled=all.filter(f=>f.name.value.trim()||f.link.value.trim()).map(f=>({row:f.row,number:all.indexOf(f)+1,...effective(f)}));
+  const filled=all.filter(f=>f.name.value.trim()||f.link.value.trim()||f.cdn.checked).map(f=>({row:f.row,number:all.indexOf(f)+1,...effective(f)}));
   const linked=filled.filter(e=>e.link),missing=filled.filter(e=>!e.link);
   for(const entry of linked){const type=protocolOf(entry.link);if(type)counts[type]=(counts[type]||0)+1;}
   const off=linked.filter(e=>!e.enabled).length;
@@ -194,10 +210,12 @@ function validate() {
   const duplicates=duplicateNames(linked);
   for(const group of duplicates)for(const i of group)showRowError(linked[i].row,t('duplicateName',group.filter(j=>j!==i).map(j=>linked[j].number).join(language==='zh'?'、':', ')),'name');
   if(duplicates.length)messages.push(t('duplicates'));
+  cdnAddresses=linked.some(e=>e.cdnAddress!==null)?linked.map(e=>e.cdnAddress):[];
+  $('cdn-addresses').replaceChildren(...Array.from(new Set(cdnAddresses.filter(Boolean)),value=>new Option(value)));
   composed=linked.map(writeNodeLine).join('\n');parsed=[];
   try {
-    if(new TextEncoder().encode(JSON.stringify({nodes:composed,revision,template:selectedTemplate})).length>131072)throw Error(t('tooLarge'));
-    if(linked.length)parsed=parseNodes(composed,language);
+    if(new TextEncoder().encode(JSON.stringify({nodes:composed,cdnAddresses,revision,template:selectedTemplate})).length>131072)throw Error(t('tooLarge'));
+    if(linked.length)parsed=parseNodes(composed,language,{cdnAddresses});
   }catch(error){
     // parseNodes numbers the links it was given; point at the matching row.
     const match=error.message.match(/^(?:第 (\d+) 行：|Line (\d+): )(.*)$/s),entry=match&&linked[+(match[1]||match[2])-1];
@@ -215,7 +233,7 @@ function addRows(list,after,focus='name') {
   validate();created.at(-1)?.querySelector(focus==='link'?'.node-link':'.node-name').focus();
 }
 function setBusy(value){busy=value;for(const id of ['open','create','key-input','nodes-back'])$(id).disabled=value;renderTemplates();$('node-list').querySelectorAll('input,button').forEach(el=>el.disabled=value);validate();}
-function updateDirty(){dirty=composed!==savedNodes||selectedTemplate!==savedTemplate;}
+function updateDirty(){dirty=composed!==savedNodes||JSON.stringify(cdnAddresses)!==JSON.stringify(savedCdnAddresses)||selectedTemplate!==savedTemplate;}
 async function load(key) {
   if(!validKey(key)){toast('invalidKey',true);return;}
   setBusy(true);toast('loading');
@@ -224,8 +242,8 @@ async function load(key) {
     if(!response.ok){toast(response.status===404?'missing':'service',true);return;}
     const data=await response.json();secret=key;revision=data.revision;selectedTemplate=encodeTemplate(decodeTemplate(data.template)||decodeTemplate('online'));
     // Compare against the normalized form so opening alone is not an edit.
-    setRows(rowsFromText(data.nodes));savedTemplate=selectedTemplate;
-    renderTemplates();validate();savedNodes=composed;dirty=false;go('nodes',{replace:true});
+    setRows(rowsFromText(data.nodes,data.cdnAddresses??[]));savedTemplate=selectedTemplate;
+    renderTemplates();validate();savedNodes=composed;savedCdnAddresses=cdnAddresses;dirty=false;go('nodes',{replace:true});
   }catch{toast('network',true);}finally{setBusy(false);}
 }
 function renderResult(){
@@ -235,7 +253,7 @@ function renderResult(){
 $('create').onclick=()=>{
   if(busy)return;
   secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');revision=0;selectedTemplate=DEFAULT_TEMPLATE;
-  setRows([]);savedNodes='';savedTemplate=DEFAULT_TEMPLATE;
+  setRows([]);savedNodes='';savedCdnAddresses=[];savedTemplate=DEFAULT_TEMPLATE;
   renderTemplates();validate();dirty=false;go('nodes');
 };
 $('access-form').onsubmit=e=>{e.preventDefault();if(!busy)load($('key-input').value.trim());};
@@ -319,12 +337,12 @@ $('editor').onsubmit=async e=>{
   e.preventDefault();if(busy||!validate())return;
   setBusy(true);toast('saving');
   try {
-    const response=await fetch(`/api/profiles/${secret}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,revision,template:selectedTemplate})});
+    const response=await fetch(`/api/profiles/${secret}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,cdnAddresses,revision,template:selectedTemplate})});
     if(!response.ok){const key=response.status===409?'conflict':response.status===503?'service':response.status===413?'tooLarge':'saveError';toast(key,true);return;}
-    const data=await response.json();revision=data.revision;savedNodes=composed;savedTemplate=selectedTemplate;dirty=false;go('result');
+    const data=await response.json();revision=data.revision;savedNodes=composed;savedCdnAddresses=cdnAddresses;savedTemplate=selectedTemplate;dirty=false;go('result');
   }catch{toast('network',true);}finally{setBusy(false);}
 };
-$('nodes-back').onclick=()=>{if(!dirty||confirm(t('discard'))){setRows(rowsFromText(savedNodes));selectedTemplate=savedTemplate;renderTemplates();validate();dirty=false;go('access');}};
+$('nodes-back').onclick=()=>{if(!dirty||confirm(t('discard'))){setRows(rowsFromText(savedNodes,savedCdnAddresses));selectedTemplate=savedTemplate;renderTemplates();validate();dirty=false;go('access');}};
 $('edit-again').onclick=()=>go('nodes');
 $('language').onclick=()=>{language=language==='zh'?'en':'zh';preferences.set('nodebook-language',language);localize();};
 $('theme').onclick=()=>{theme={system:'light',light:'dark',dark:'system'}[theme];preferences.set('nodebook-theme',theme);applyTheme();};
@@ -336,7 +354,7 @@ for(const button of document.querySelectorAll('[data-copy]'))button.onclick=asyn
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 window.addEventListener('popstate',event=>{
   if(dirty&&!confirm(t('discard'))){go(view,{replace:true});return;}
-  if(dirty){setRows(rowsFromText(savedNodes));selectedTemplate=savedTemplate;renderTemplates();validate();dirty=false;}
+  if(dirty){setRows(rowsFromText(savedNodes,savedCdnAddresses));selectedTemplate=savedTemplate;renderTemplates();validate();dirty=false;}
   go(event.state?.view||(secret&&revision?'nodes':'access'),{history:false});
 });
 setRows([]);localize();

@@ -91,6 +91,10 @@ button.node-handle svg { fill: currentColor; }
 .node-row.invalid .node-index { color: var(--error); font-weight: 600; }
 .node-row input[aria-invalid="true"] { border-color: var(--error); }
 button.node-remove { width: 32px; padding: 0; font-size: 1.25rem; line-height: 1; }
+.cdn-controls { grid-column: 3 / -1; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.cdn-controls label { display: inline-flex; align-items: center; gap: 6px; font-size: .825rem; color: var(--muted); cursor: pointer; }
+.cdn-controls .cdn-toggle { width: 15px; height: 15px; margin: 0; }
+.cdn-controls .cdn-address { max-width: 18em; }
 .node-error { grid-column: 3 / -1; margin: 0; color: var(--error); font-size: .8rem; }
 .node-tools { margin-top: 10px; }
 input:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {

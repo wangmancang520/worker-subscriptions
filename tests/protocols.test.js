@@ -133,3 +133,34 @@ test('disabled nodes are saved but left out of the subscription', async () => {
   assert.deepEqual(config.proxies.map(p => p.name), ['节点 · On']);
   assert.ok(!JSON.stringify(config['proxy-groups']).includes('Off'));
 });
+
+test('CDN overrides preserve WebSocket identity per protocol and validate opted-in rows', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const vless = `vless://${id}@origin.example:8443?type=ws&security=tls&path=%2Fws`;
+  const trojan = 'trojan://pass@origin.example:8443?type=ws';
+  const vmess = 'vmess://' + btoa(JSON.stringify({id,add:'origin.example',port:443,net:'ws',tls:'tls',host:'host.example'}));
+  const preferred = (link,address) => parseNodes(link,'en',{cdnAddresses:[address]})[0];
+  const v = preferred(vless+'&sni=cert.example','[2001:db8::8]');
+  assert.equal(v.server,'2001:db8::8');
+  assert.equal(v.port,8443);
+  assert.equal(v.servername,'cert.example');
+  assert.deepEqual(v['ws-opts'],{path:'/ws',headers:{Host:'origin.example'}});
+  const vm = preferred(vmess,'edge.example');
+  assert.equal(vm.server,'edge.example');
+  assert.equal(vm.servername,'host.example');
+  assert.equal(vm['ws-opts'].headers.Host,'host.example');
+  const tr = preferred(trojan+'&sni=cert.example','edge.example');
+  assert.equal(tr['ws-opts'].headers.Host,'cert.example');
+  assert.equal(preferred(trojan+'&host=route.example','203.0.113.10').sni,'origin.example');
+  assert.equal(preferred(vless+'&host=route.example&sni=cert.example','edge.example')['ws-opts'].headers.Host,'route.example');
+  for (const target of ['',false,123,'999.1.1.1','https://host.example','host.example:443','bad.example/path','[::gg]']) {
+    assert.throws(()=>preferred(vless,target),/Line 1/);
+  }
+  for (const link of [vless.replace('type=ws','type=grpc'),vless.replace('tls','none'),vless.replace('tls','reality&pbk=test')]) {
+    assert.throws(()=>preferred(link,'edge.example'),/TLS and WebSocket/);
+  }
+  const changes=[];
+  assert.deepEqual(parseNodes('# '+vless+'\n'+trojan,'en',{cdnAddresses:['edge.example',null],onCdnOverride:c=>changes.push(c)}),parseNodes('# '+vless+'\n'+trojan));
+  assert.deepEqual(changes,[]);
+  assert.throws(()=>parseNodes(vless,'en',{cdnAddresses:[null,'edge.example']}),/do not match/);
+});

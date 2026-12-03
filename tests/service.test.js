@@ -35,6 +35,7 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../migrations/0001_profiles.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_template.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0003_cdn_addresses.sql',import.meta.url),'utf8'));
   const env = {DB:{prepare(sql) {return {bind(...values) {return {async first() {return db.prepare(sql).get(...values);},async run() {return {meta:db.prepare(sql).run(...values)};}};}};}},ASSETS:{fetch:async () => new Response('<html>editor</html>')}};
   const secret = 'test-secret-123456789';
   const call = (path,method='GET',data,origin='https://test.example') => worker.fetch(new Request(`https://test.example${path}`,{method,headers:{'Content-Type':'application/json',Origin:origin},...(data ? {body:JSON.stringify(data)} : {})}),env);
@@ -67,6 +68,25 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
     assert.equal(steamConfig.rules[0],'DOMAIN,login.steampowered.com,DIRECT');
     // The store is no longer caught by a broad steampowered.com direct rule.
     assert.ok(!steamConfig.rules.includes('DOMAIN-SUFFIX,steampowered.com,DIRECT'));
+    const cdn = 'trojan://pass@example.com:443?type=ws#CDN';
+    const direct = cdn.replace('#CDN','#Direct');
+    const getProxies = async () => (await (await call(`/${secret}/sub`)).json()).proxies;
+    const mixed = {nodes:[cdn,direct].join('\n'),cdnAddresses:['203.0.113.10',null],template:'mini.auto.off'};
+    assert.equal((await call(path,'PUT',{...mixed,revision:5})).status,200);
+    const saved = await (await call(path)).json();
+    assert.equal(saved.nodes,mixed.nodes);
+    assert.deepEqual(saved.cdnAddresses,mixed.cdnAddresses);
+    const cdnPreview = await (await call('/api/preview','POST',mixed)).json();
+    assert.deepEqual(cdnPreview.cdnChanges,[{name:'节点 · CDN',from:'example.com',to:'203.0.113.10'}]);
+    assert.deepEqual(await getProxies(),[{
+      ...parseNodes(cdn)[0],server:'203.0.113.10',sni:'example.com','ws-opts':{path:'/',headers:{Host:'example.com'}}
+    },parseNodes(direct)[0]]);
+    const reordered = [direct,cdn].join('\n');
+    assert.equal((await call(path,'PUT',{nodes:reordered,revision:6})).status,409);
+    assert.equal((await call(path,'PUT',{...mixed,nodes:reordered,cdnAddresses:[null,'203.0.113.10'],revision:6})).status,200);
+    assert.deepEqual((await getProxies()).map(p=>[p.name,p.server]),[['节点 · Direct','example.com'],['节点 · CDN','203.0.113.10']]);
+    assert.equal((await call(path,'PUT',{nodes:reordered,cdnAddresses:[],revision:7})).status,200);
+    assert.deepEqual(await getProxies(),parseNodes(reordered));
     assert.equal((await call('/unknown-secret-12345/sub')).status,404);
     // Preview: groups for the editor's nodes, or sample nodes when they are not valid yet.
     const preview=await (await call('/api/preview','POST',{nodes:node,template:'mini.auto.off+steam'})).json();
