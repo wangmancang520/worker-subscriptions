@@ -71,9 +71,12 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
     const cdn = 'trojan://pass@example.com:443?type=ws#CDN';
     const direct = cdn.replace('#CDN','#Direct');
     const getProxies = async () => (await (await call(`/${secret}/sub`)).json()).proxies;
-    const mixed = {nodes:[cdn,direct].join('\n'),cdnAddresses:['203.0.113.10',null],template:'mini.auto.off'};
+    const mixed = {nodes:[cdn,direct].join('\n'),cdnAddresses:['203.0.113.10',null],template:'mini.auto.off+epic'};
     assert.equal((await call(path,'PUT',{...mixed,revision:5})).status,200);
     const saved = await (await call(path)).json();
+    assert.equal(saved.template,mixed.template);
+    const epicConfig=await (await call(`/${secret}/sub`)).json();
+    assert.equal(epicConfig.rules[0],'DOMAIN,artifact-delivery-service-public-prod.ol.epicgames.com,DIRECT');
     assert.equal(saved.nodes,mixed.nodes);
     assert.deepEqual(saved.cdnAddresses,mixed.cdnAddresses);
     const cdnPreview = await (await call('/api/preview','POST',mixed)).json();
@@ -89,10 +92,10 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
     assert.deepEqual(await getProxies(),parseNodes(reordered));
     assert.equal((await call('/unknown-secret-12345/sub')).status,404);
     // Preview: groups for the editor's nodes, or sample nodes when they are not valid yet.
-    const preview=await (await call('/api/preview','POST',{nodes:node,template:'mini.auto.off+steam'})).json();
+    const preview=await (await call('/api/preview','POST',{nodes:node,template:'mini.auto.off+epic+steam'})).json();
     assert.equal(preview.sample,false);assert.equal(preview.nodes,1);
     assert.deepEqual(preview.groups.map(g=>g.name),['🚀 节点选择','♻️ 自动选择','🎯 全球直连','🐟 漏网之鱼']);
-    assert.deepEqual(preview.tweaks,[{id:'steam',rules:9}]);
+    assert.deepEqual(preview.tweaks,[{id:'steam',rules:22},{id:'epic',rules:6}]);
     const sample=await (await call('/api/preview','POST',{nodes:'',template:'full-noauto'})).json();
     assert.equal(sample.sample,true);assert.ok(sample.groups.some(g=>g.name==='🇯🇵 日本节点'&&g.type==='select'));
     assert.equal((await call('/api/preview','POST',{nodes:node,template:'nope'})).status,400);

@@ -36,6 +36,7 @@ test(`all ${combos.length} template combinations produce valid configs`,()=>{
     assert.equal(groupsOf(config).includes('🆎 AdBlock'),options.ads==='plus',id);
     assert.equal(config['proxy-groups'].some(g=>g.proxies.join()==='REJECT,DIRECT'),options.ads!=='off',id);
     assert.equal(config.rules[0]==='DOMAIN,login.steampowered.com,DIRECT',options.extras.includes('steam'),id);
+    assert.equal(config.rules.includes('DOMAIN,launcher-public-service-prod06.ol.epicgames.com,DIRECT'),options.extras.includes('epic'),id);
     if (options.extras.includes('ai')) assert.ok(groupsOf(config).includes('💬 Ai平台'),id);
     if (options.extras.includes('google')) assert.ok(groupsOf(config).includes('📢 谷歌'),id);
   }

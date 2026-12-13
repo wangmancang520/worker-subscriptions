@@ -21,7 +21,8 @@ export const EXTRAS = [
   {id: 'ai', included: ['full']},
   {id: 'google', only: ['full']},
   {id: 'netflix', only: ['full']},
-  {id: 'steam', tweak: true}
+  {id: 'steam', tweak: true},
+  {id: 'epic', tweak: true}
 ];
 export function extraState(id, size) {
   const extra = EXTRAS.find(e => e.id === id);
@@ -52,7 +53,7 @@ const LEGACY = {
 };
 export const DEFAULT_TEMPLATE = 'full.manual.standard+steam';
 // Add-on ids that were renamed. wmc (👑 王满仓大王定制规则) added a Steam store
-// group; its sign-in and download rules live on as Steam 优先直连.
+// group; its sign-in and download rules live on as Steam 连接优化.
 const RENAMED = {wmc: 'steam'};
 
 // Returns {size, mode, ads, extras} or null. Add-ons a size already includes

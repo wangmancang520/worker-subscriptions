@@ -22,7 +22,7 @@
 - **D1 持久化**：数据保存在自己的 Cloudflare 数据库，重新部署 Worker 后仍可使用。
 - **Worker 内转换**：不依赖第三方订阅转换站，不向模板服务器发送节点信息。
 - **ACL4SSR 分流**：保留官方在线模板的策略组与规则顺序，生成 Mihomo rule-providers。
-- **可自由组合的分流模板**：规模、选点方式、广告拦截和附加分组分别选择，实时预览订阅里的分组；另有「特殊优化」可勾选，如 Steam 优先直连。
+- **可自由组合的分流模板**：规模、选点方式、广告拦截和附加分组分别选择，实时预览订阅里的分组；另有「特殊优化」可勾选，如 Steam 连接优化和 Epic Games 连接优化。
 - **三步完成**：访问密钥 → 节点与模板 → 订阅链接，界面简洁，无多余装饰。
 - **中英文与主题**：自动跟随浏览器语言和系统主题，可随时切换。
 - **明确校验**：错误行、未知参数和不支持的协议直接报错；版本检查防止多页面互相覆盖。
@@ -122,7 +122,7 @@ npm test
 
 1. 打开首页。老用户输入访问密钥并点击「打开」，新用户点击「生成密钥」。
 2. 逐个填写节点的名称（可留空自动命名）和链接，或在链接框一次粘贴多行链接；可拖动调整顺序，关闭「启用」的节点只保存在网站上，不进入订阅。页面会显示数量、类型、格式和重名检查结果。新密钥在保存节点后才写入数据库。
-3. 选择分流模板的各项，对照下方「订阅预览」确认分组，点击「保存」。新配置默认为完整 + 手动选择 + 标准拦截 + Steam 优先直连。
+3. 选择分流模板的各项，对照下方「订阅预览」确认分组，点击「保存」。新配置默认为完整 + 手动选择 + 标准拦截 + Steam 连接优化。
 4. 复制订阅链接，在 Mihomo 客户端中选择「从 URL 导入」。结果页同时提供密钥与直达编辑网址，默认遮罩显示。
 5. 以后通过编辑网址或密钥打开配置，修改并保存，在客户端更新原订阅即可。
 
@@ -155,7 +155,7 @@ npm test
 | 选点方式 | 自动测速 / 手动选择 / 故障转移 / 多模式 | 默认 / No Auto / Fallback / Multi Mode |
 | 广告拦截 | 关闭 / 标准 / 增强 | No Reject / 默认 / Adblock Plus |
 | 附加分组 | 地区分组、AI 平台（完整版已自带）；Google 细分、Netflix 增强（仅完整版） | Multi Country、AI、Google、Netflix |
-| 特殊优化 | Steam 优先直连 | 无，本项目自定义 |
+| 特殊优化 | Steam 连接优化、Epic Games 连接优化 | 无，本项目自定义 |
 
 编辑页的「订阅预览」由 `POST /api/preview` 按当前节点（无有效节点时用示例节点）实际生成配置，列出每个分组的类型、用途和成员。
 
@@ -169,15 +169,24 @@ npm test
 
 ACL4SSR 原版没有的直连规则，可在任何规模上勾选。规则排在所有模板规则之前，不新增分组，所以无论模板里的分组怎么切换都生效；没有列出的域名仍按模板分流。
 
-**Steam 优先直连**：Steam 登录和游戏下载优先走直连，社区、商店不受影响。
+**Steam 连接优化**：Steam 登录和游戏下载优先走直连，社区、商店不受影响。
 
 - 直连：`login.steampowered.com`、`api.steampowered.com`、`*.cm.steampowered.com`、`*.steamserver.net`（登录与连接服务器），`*.steamcontent.com`、`steampipe*.akamaized.net`、`client-update.queniuqe.com`（游戏内容与客户端更新）。
 - 不处理：商店（`store.steampowered.com` 等其他子域名、`steamstatic.com`）、社区（`steamcommunity.com`、`steam-chat.com`）和创意工坊等用户内容（`steamusercontent.com`）。完整规模里它们归「🎮 游戏平台」（默认直连，想走代理时切换这个分组即可，登录和下载不受影响）；精简和标准规模里走「🚀 节点选择」。
-- DIRECT 使用设备本地网络出口：仅在本地出口为中国大陆时才是国内 IP。下载地区、DNS、运营商及 Steam 调度也影响 CDN，不能保证下载落在国内。
+- 国内下载域名参考 [MetaCubeX 国内游戏下载列表](https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-game-platforms-download%40cn.list) 和 [ACL4SSR SteamCN](https://github.com/ACL4SSR/ACL4SSR/blob/master/Clash/Ruleset/SteamCN.list)，精确匹配 13 个额外主机，包括 `dl.steam.clngaa.com`、`st.dl.eccdnx.com` 和 `cdn-ali.content.steamchina.com`。
 - 只处理按域名发起的连接。Steam 客户端直接按 IP 连接的服务器和游戏联机流量不受影响。
 - 网页登录时商店页面按模板分流、登录接口直连，可能出现两个出口。
 - 旧版「👑 王满仓大王定制规则」（`+wmc`）自动转为本项，原来的「🎮 Steam 商店与社区」分组不再生成，商店和社区回到模板分组。
-- 规则维护在 `src/tweaks.js` 的 `TWEAKS`；新增优化项时在这里加规则，并在 `public/templates.js` 的 `EXTRAS` 里加一个 `tweak: true` 的选项。
+
+**Epic Games 连接优化**
+
+- 参考 [khzw 的游戏下载规则](https://github.com/khzw/my-clash-rules/blob/main/game_download.list)，让下载清单服务（`artifact-delivery-service-public-prod.ol.epicgames.com` 和 `launcher-public-service-prod06.ol.epicgames.com`）及匹配的腾讯云、Fastly、Akamai 和 `epicgamescdn.com` 下载请求直连。在中国大陆使用时，有助于获取国内下载节点。
+- 账号认证和商店仍按模板分流。需要代理时，完整版可将「🎮 游戏平台」切换到代理。两条清单规则会直连对应主机上的所有请求，如果启动器访问异常，可单独关闭此项。
+- 此项默认关闭，可独立开启（`+epic`）或同时开启两项（`full.manual.standard+steam+epic`）。
+
+两项优化都使用设备的本地网络出口。下载地区、DNS、运营商和平台调度都会影响实际下载节点，无法保证命中国内 CDN。
+
+规则维护在 `src/tweaks.js` 的 `TWEAKS`；新增优化项时在这里加规则，并在 `public/templates.js` 的 `EXTRAS` 里加一个 `tweak: true` 的选项。
 
 ## 文件与接口
 
