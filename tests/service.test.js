@@ -36,6 +36,7 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
   db.exec(readFileSync(new URL('../migrations/0001_profiles.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0002_template.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0003_cdn_addresses.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0004_network.sql',import.meta.url),'utf8'));
   const env = {DB:{prepare(sql) {return {bind(...values) {return {async first() {return db.prepare(sql).get(...values);},async run() {return {meta:db.prepare(sql).run(...values)};}};}};}},ASSETS:{fetch:async () => new Response('<html>editor</html>')}};
   const secret = 'test-secret-123456789';
   const call = (path,method='GET',data,origin='https://test.example') => worker.fetch(new Request(`https://test.example${path}`,{method,headers:{'Content-Type':'application/json',Origin:origin},...(data ? {body:JSON.stringify(data)} : {})}),env);
@@ -105,4 +106,55 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
     assert.equal((await call('/api/not-found')).status,404);
     assert.equal((await call(path,'PUT',{nodes:'x'.repeat(140000),revision:2})).status,413);
   } finally {globalThis.fetch = oldFetch; db.close();}
+});
+
+test('upgrade, preview and independently update stable client URLs without changing legacy output',async t=>{
+  const db=new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  const migrate=name=>db.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
+  for(const name of ['0001_profiles','0002_template','0003_cdn_addresses']) migrate(name);
+  const key='network-test-123456789',path='/api/profiles/'+key,sub='/'+key+'/sub';
+  const hash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))).toString('hex');
+  db.prepare('INSERT INTO profiles (id,nodes,updated_at) VALUES (?,?,?)').run(hash,node,'2026-01-01');
+  migrate('0004_network');
+  const env={DB:{prepare(sql){return {bind(...args){return {
+    first:()=>db.prepare(sql).get(...args), run:()=>({meta:db.prepare(sql).run(...args)})
+  };}};}}};
+  const origin='https://test.example';
+  const call=(url,method='GET',data)=>worker.fetch(new Request(origin+url,{method,headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(data)}),env);
+  t.mock.method(globalThis,'fetch',async url=>new Response(readFileSync(new URL('./fixtures/templates/'+url.split('/').at(-1),import.meta.url),'utf8')));
+  const read=async url=>(await call(url)).json();
+  const before=await read(sub);
+  assert.deepEqual((await read(path)).network,{});
+  const network={target:'verge',clients:{verge:{dns:'fake',ncsi:true,udpPolicy:'block443'},stash:{ipv6:'off'}},udp:['off']};
+  const data={nodes:node,template:'standard.auto.standard',network,revision:1};
+  for(const bad of [null,{udp:['auto','auto']},{target:'somewhere'},{clients:{stash:{sniff:true}}}]){
+    assert.equal((await call(path,'PUT',{...data,network:bad})).status,400);
+    assert.equal((await call('/api/preview','POST',{...data,network:bad})).status,400);
+  }
+  assert.equal((await call(path,'PUT',data)).status,200);
+  assert.equal((await call(path,'PUT',data)).status,409);
+  assert.deepEqual((await read(path)).network,network);
+  assert.deepEqual(await read(sub),before);
+  const preview=await (await call('/api/preview','POST',data)).json();
+  const verge=await read(sub+'?target=verge');
+  assert.equal(preview.target,'verge');
+  assert.equal(preview.rules,verge.rules.length);
+  assert.equal(preview.fakeExceptions,verge.dns['fake-ip-filter'].length);
+  assert.equal(verge.proxies[0].udp,false);
+  assert.equal((await read(sub+'?target=stash')).ipv6,false);
+  assert.equal((await read(sub+'?target=openclash')).dns,undefined);
+  const head=await call(sub+'?target=mihomo','HEAD');
+  assert.equal(head.status,200);
+  assert.equal(await head.text(),'');
+  assert.equal(head.headers.get('Cache-Control'),'no-store');
+  for(const q of ['?target=','?target=bad','?target=verge&target=stash'])assert.equal((await call(sub+q)).status,400);
+  assert.equal((await call(path,'PUT',{nodes:node+'\n'+node.replace('香港','东京'),revision:2})).status,409);
+  assert.equal((await call(path,'PUT',{nodes:node,revision:2})).status,200);
+  assert.deepEqual((await read(path)).network,network);
+  const updated={...data,revision:3,network:{...network,clients:{...network.clients,verge:{dns:'real'}}}};
+  assert.equal((await call(path,'PUT',updated)).status,200);
+  assert.equal((await read(sub+'?target=verge')).dns['enhanced-mode'],'redir-host');
+  assert.equal((await read(sub+'?target=stash')).ipv6,false);
+  assert.deepEqual(await read(sub),before);
 });

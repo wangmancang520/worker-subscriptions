@@ -6,7 +6,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/wangmancang520/worker-subscriptions)
 
-基于 Cloudflare Workers 与 D1 的自托管订阅转换服务。通过网页管理 VLESS、Trojan、Hysteria2、TUIC、VMess、Shadowsocks 节点，使用 ACL4SSR 官方在线模板生成 Mihomo 配置，利用访问密钥路径保持编辑地址和订阅地址固定。
+基于 Cloudflare Workers 与 D1 的自托管订阅转换服务。通过网页管理 VLESS、Trojan、Hysteria2、TUIC、VMess、Shadowsocks 节点，使用 ACL4SSR 官方在线模板生成 OpenClash、Clash Verge Rev、Stash 和通用 Mihomo 配置。各端共享节点和模板，分别保存网络设置，并使用各自的固定订阅链接。
 
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?logo=cloudflare&logoColor=white)
 ![Storage D1](https://img.shields.io/badge/Storage-D1-F38020)
@@ -27,7 +27,7 @@
 - **中英文与主题**：自动跟随浏览器语言和系统主题，可随时切换。
 - **明确校验**：错误行、未知参数和不支持的协议直接报错；版本检查防止多页面互相覆盖。
 
-当前版本已通过本地自动测试、Wrangler 打包检查和本地 D1 迁移验证；云端部署及真实代理连接仍需在自己的环境中验证。本项目用于管理和转换已有节点，不提供代理节点或代理流量转发。
+本地测试覆盖模板生成、客户端适配与 SQLite 迁移。客户端版本、覆写和实际网络环境都会影响运行结果。本项目用于管理和转换已有节点，不提供代理节点或代理流量转发。
 
 ## 工作原理
 
@@ -38,7 +38,7 @@ flowchart LR
   D[代理客户端：固定订阅地址] --> E[Worker 配置生成器]
   C --> E
   F[ACL4SSR 官方模板] --> E
-  E -->|Mihomo 配置| D
+  E -->|按客户端生成配置| D
   D -->|更新分流规则| G[ACL4SSR 规则列表]
 ```
 
@@ -48,7 +48,8 @@ flowchart LR
 | --- | --- |
 | `/` | 创建访问密钥和节点集合 |
 | `/:secret` | 读取并编辑指定集合 |
-| `/:secret/sub` | 下载该集合的最新 Mihomo 配置 |
+| `/:secret/sub` | 旧版 Mihomo 输出，保留原有默认值 |
+| `/:secret/sub?target=verge` | 下载 Clash Verge Rev 配置，其他端见下表 |
 
 ## 部署
 
@@ -122,8 +123,8 @@ npm test
 
 1. 打开首页。老用户输入访问密钥并点击「打开」，新用户点击「生成密钥」。
 2. 逐个填写节点的名称（可留空自动命名）和链接，或在链接框一次粘贴多行链接；可拖动调整顺序，关闭「启用」的节点只保存在网站上，不进入订阅。页面会显示数量、类型、格式和重名检查结果。新密钥在保存节点后才写入数据库。
-3. 选择分流模板的各项，对照下方「订阅预览」确认分组，点击「保存」。新配置默认为完整 + 手动选择 + 标准拦截 + Steam 连接优化。
-4. 复制订阅链接，在 Mihomo 客户端中选择「从 URL 导入」。结果页同时提供密钥与直达编辑网址，默认遮罩显示。
+3. 选择分流模板和目标客户端，按需展开高级网络设置。可切换客户端逐一配置，核对预览后统一保存。新配置默认为完整 + 手动选择 + 标准拦截 + Steam 连接优化。
+4. 在结果页选择客户端，复制完整链接并导入。切换结果页的客户端只改变待复制的链接。已有集合可直接点「查看订阅」。
 5. 以后通过编辑网址或密钥打开配置，修改并保存，在客户端更新原订阅即可。
 
 使用 Cloudflare CDN 的节点可逐行勾选「使用 Cloudflare 优选地址」，填写 IPv4、IPv6 或域名，也可复用同一订阅中已填写的地址。支持 VLESS、VMess、Trojan 的 TLS + WebSocket，以及 VLESS 的 TLS + XHTTP（含 packet-up 模式）。预览显示每个启用节点实际发生的地址替换。直连节点默认使用原地址，即使与 CDN 节点共用域名也可独立配置。
@@ -131,6 +132,28 @@ npm test
 右上角可切换中文 / English，以及跟随系统 / 浅色 / 深色主题。首次访问时，简体中文浏览器使用中文，其余语言使用英语。浏览器只保存语言和主题偏好，不保存节点与密钥。
 
 访问密钥就是读写凭证，没有另外的账号密码。订阅地址包含同一个访问密钥，持有订阅地址的人也能编辑节点。请使用默认随机访问密钥，不要公开地址。数据库只存访问密钥的 SHA-256，节点内容存储在你自己的 D1 中；这不是端到端加密。页面不将节点写入 localStorage，不引入第三方脚本，响应禁止缓存并禁用 Referrer。不要在 Cloudflare 访问日志中公开含访问密钥的路径。公开部署建议为 `/api/*` 配置 Cloudflare 限流，避免陌生人批量创建数据。
+
+## 客户端与网络设置
+
+升级已有部署时，先应用 `migrations/0004_network.sql`，再更新 Worker。项目的 `npm run deploy` 已按此顺序处理。迁移为已有集合补充空网络设置，老链接仍可更新节点和模板。
+
+| 订阅路径 | 默认行为 |
+| --- | --- |
+| `/:secret/sub?target=openclash` | 由 OpenClash 管理监听、局域网、TUN 和 DNS |
+| `/:secret/sub?target=verge` | 由 Clash Verge Rev 管理端口、系统代理和 TUN，注意检查 GUI 的 DNS 覆写 |
+| `/:secret/sub?target=stash` | 按 Stash 格式转换 Hysteria2 认证和证书指纹、TUIC 的 new-reno 命名，沿用客户端 Fake-IP 机制 |
+| `/:secret/sub?target=mihomo` | 通用 Mihomo，保留混合端口 7890，适合直接运行 |
+| `/:secret/sub` | 保留原有端口、局域网、IPv6 和节点 UDP 默认值，忽略下述网络设置 |
+
+**首次试用** 建议保留旧订阅，另行导入对应客户端的新链接。先确认节点、规则集和常用网站，再单独开启 DNS 或 UDP 选项。遇到问题可切回旧订阅，也可在编辑页恢复当前客户端默认值、保存并刷新订阅。节点和模板的修改会同步到所有链接。
+
+- **DNS** 默认由客户端管理。开启分流解析后，`.cn`、ChinaDomain、局域网域名、节点主机名及已启用的 Steam / Epic 优化域名使用第一个上游，其余使用第二个。初始值为 `223.5.5.5` 和 `https://1.1.1.1/dns-query`。支持 IPv4、IPv4 加端口或不带认证和查询串的 HTTPS DoH 地址。有内网域名时请把第一个上游改为可解析这些域名的本地 DNS，避免转发回路。Worker 不代查 DNS。
+- **Fake-IP** 默认排除局域网域名。可让已启用的游戏优化域名也返回真实 IP，范围沿用原有精确或后缀规则。Mihomo 另可选真实 IP 模式。Windows 网络检测开关添加 NCSI 直连规则，在分流 DNS 下也使用第一个上游并返回真实 IP。
+- **节点 UDP** 在节点详情中设置，对四种带目标参数的链接共同生效。默认开启，SS、Trojan、VMess、VLESS 可关闭，VMess 和 VLESS 还可选 XUDP。Hysteria2 和 TUIC 沿用协议设置。此项不检测服务器能力，禁用节点 UDP 后，Mihomo 可能继续匹配后续规则。
+- **UDP 流量** 各端默认按模板分流。拒绝 UDP 443 或所有 UDP 的规则优先级最高，包含原本直连的流量。UDP 443 也可能承载非 QUIC 流量。客户端负责接管设备流量。
+- **IPv6 与域名嗅探** 默认省略。显式设置 IPv6 时同步应用到生成的 DNS 段。Mihomo 可开启 HTTP、TLS 和 QUIC 嗅探，保留原目标地址。Stash 不下发 Mihomo 的嗅探配置和增强模式字段。
+
+Stash 的协议和规则支持取决于客户端版本。请在目标设备核对 XHTTP、XUDP 和 TUIC 的可选参数，尤其是 `udp-relay-mode` 和 `disable-sni`。它们随节点保留，尚未验证 Stash 是否采用。移动设备可先试精简模板。参考 [Stash 协议](https://stash.wiki/proxy-protocols/proxy-types)、[Stash DNS](https://stash.wiki/features/dns-server) 和 [Mihomo DNS](https://wiki.metacubex.one/config/dns/)。
 
 ## 支持范围
 
@@ -143,7 +166,7 @@ npm test
 - 支持 SNI、指纹、ALPN、WS Host/path、gRPC serviceName、XHTTP host/path/mode、Reality public-key/short-id。
 - 每份最多 200 节点，请求最大 128 KiB。错误行或未知参数直接拒绝，避免悄悄生成错误配置。
 - 暂不支持 Hysteria v1、ShadowsocksR、WireGuard、远程订阅 URL 和其他客户端格式。不支持旧版 Clash 内核中的 VLESS。
-- JSON 形式输出 YAML 1.2 配置（文件名 `.yaml`），由 Mihomo 解析。
+- JSON 形式输出 YAML 1.2 配置（文件名 `.yaml`）。
 
 ## ACL4SSR 模板
 
@@ -195,14 +218,30 @@ ACL4SSR 原版没有的直连规则，可在任何规模上勾选。规则排在
 | `public/` | HTML、CSS、浏览器 JS |
 | `src/worker.js` | API、持久化、静态页面路由 |
 | `src/converter.js` | 节点解析、模板转换 |
+| `src/clients.js`、`public/network.js` | 客户端输出适配、网络选项和校验 |
 | `src/compose.js` | 按所选项目修改基础模板 |
 | `migrations/` | D1 表结构 |
-| `GET /api/profiles/:secret` | 读取节点、模板及版本 |
-| `POST /api/preview` | 按节点和模板预览订阅分组（同源） |
-| `PUT /api/profiles/:secret` | `{nodes, revision, template, cdnAddresses}`，创建 revision=0，更新使用读取到的版本 |
-| `GET /:secret/sub` | 当前节点的 Mihomo 配置 |
+| `GET /api/profiles/:secret` | 读取节点、模板、网络设置及版本 |
+| `POST /api/preview` | 预览目标客户端的分组、规则数量和真实 IP 例外数量（同源） |
+| `PUT /api/profiles/:secret` | `{nodes, revision, template, cdnAddresses, network}`，创建 revision=0，更新使用读取到的版本 |
+| `GET /:secret/sub` | 支持可选的 `target` 参数，也支持 HEAD |
 
 `cdnAddresses` 与非空节点行一一对应（含停用行），每项为优选地址或 `null`，空数组表示全部关闭。
+
+`network` 示例，`target` 只指定编辑器默认选择和预览目标。订阅输出由链接中的 `target` 独立决定。
+
+```json
+{
+  "target": "verge",
+  "clients": {
+    "verge": {"dns": "fake", "gameIP": true, "ncsi": true},
+    "stash": {"ipv6": "off"}
+  },
+  "udp": []
+}
+```
+
+`network.udp` 为按节点行排列的 `auto`、`off` 或 `xudp` 数组，包含停用行，空数组表示全部默认。提交 `network` 时应传入完整对象。旧编辑器省略该字段时沿用已保存的设置，存在逐行覆盖且节点内容变化时返回 409，防止行错位。
 
 API 不提供公开用户列表。写操作要求同源 Origin，版本不匹配返回 409。前后端在源代码与职责上分离，通过 HTTP API 通信；同源部署便于保护写入接口。
 

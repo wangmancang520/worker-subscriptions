@@ -1,3 +1,4 @@
+import {TARGETS,validNetwork} from '../public/network.js';
 import {convert, parseNodes} from './converter.js';
 import {BASE_URLS,decodeTemplate,normalizeTemplate} from '../public/templates.js';
 import {TWEAKS} from './tweaks.js';
@@ -39,19 +40,22 @@ export default {
         const {data, error} = await readJson(request, url); if (error) return error;
         const options = decodeTemplate(data?.template);
         if (!options) return json({error:'未知模板'},400);
+        const {network = {}} = data;
+        if (!validNetwork(network)) return json({error:'客户端网络设置无效'},400);
+        const {target,clients = {}} = network;
         let nodes = typeof data.nodes === 'string' ? data.nodes : '', sample = false;
-        let cdnAddresses = data.cdnAddresses;
-        try { parseNodes(nodes, 'zh', {cdnAddresses}); } catch (e) {
+        let cdnAddresses = data.cdnAddresses, udp = network.udp;
+        try { parseNodes(nodes, 'zh', {cdnAddresses,udp}); } catch (e) {
           // Keep the existing sample preview for unfinished links. A bad override
           // on otherwise valid links should instead surface its own error.
           try { parseNodes(nodes); } catch { sample = true; }
           if (!sample) return json({error:e.message},400);
           nodes = SAMPLE_NODES;
-          cdnAddresses = [];
+          cdnAddresses = []; udp = [];
         }
         const cdnChanges = [];
-        let config; try { config = convert(nodes, await baseTemplate(options.size), data.template, {cdnAddresses, onCdnOverride:change => cdnChanges.push(change)}); } catch { return json({error:'预览生成失败'},502); }
-        return json({sample, cdnChanges, nodes:config.proxies.length, rules:config.rules.length,
+        let config; try { config = convert(nodes, await baseTemplate(options.size), data.template, {cdnAddresses, udp, target, preferences:clients[target], onCdnOverride:change => cdnChanges.push(change)}); } catch { return json({error:'预览生成失败'},502); }
+        return json({sample, cdnChanges, target, fakeExceptions:config.dns?.['fake-ip-filter']?.length ?? 0, nodes:config.proxies.length, rules:config.rules.length,
           tweaks:options.extras.filter(id => TWEAKS[id]).map(id => ({id, rules:TWEAKS[id].length})),
           groups:config['proxy-groups'].map(g => ({name:g.name, type:g.type, proxies:g.proxies}))});
       }
@@ -60,46 +64,57 @@ export default {
         if (!validSecret(secret)) return json({error:'暗号需为 16–128 位字母、数字、下划线或短横线'},400);
         const id = await hash(secret);
         if (request.method === 'GET') {
-          const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses, revision, updated_at FROM profiles WHERE id = ?').bind(id).first();
+          const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses, network, revision, updated_at FROM profiles WHERE id = ?').bind(id).first();
           if (!row) return json({error:'未找到此暗号，可在此页面创建'},404);
-          const {cdn_addresses, ...profile} = row;
-          return json({...profile, cdnAddresses:JSON.parse(cdn_addresses)});
+          const {cdn_addresses, network, ...profile} = row;
+          return json({...profile, network:JSON.parse(network), cdnAddresses:JSON.parse(cdn_addresses)});
         }
         if (request.method !== 'PUT') return json({error:'不支持的方法'},405);
         const {data, error} = await readJson(request, url); if (error) return error;
         if (!data || !Number.isInteger(data.revision) || data.revision < 0) return json({error:'版本无效，请重新打开页面'},400);
-        const needsPrevious = data.revision > 0 && (data.template === undefined || data.cdnAddresses === undefined);
-        const previous = needsPrevious ? await env.DB.prepare('SELECT nodes, template, cdn_addresses FROM profiles WHERE id = ?').bind(id).first() : null;
+        const needsPrevious = data.revision > 0 && (data.template === undefined || data.cdnAddresses === undefined || data.network === undefined);
+        const previous = needsPrevious ? await env.DB.prepare('SELECT nodes, template, cdn_addresses, network FROM profiles WHERE id = ?').bind(id).first() : null;
         let cdnAddresses = data.cdnAddresses;
         if (cdnAddresses === undefined) {
           cdnAddresses = JSON.parse(previous?.cdn_addresses ?? '[]');
           // A client without per-row settings cannot safely reorder configured nodes.
           if (cdnAddresses.length && previous.nodes !== data.nodes) return json({error:'请刷新编辑器后再修改带优选地址的节点'},409);
         }
-        try { parseNodes(data.nodes, 'zh', {unique:true, cdnAddresses}); } catch(e) {return json({error:e.message},400);}
+        const {network = JSON.parse(previous?.network ?? '{}')} = data;
+        if (!validNetwork(network)) return json({error:'客户端网络设置无效'},400);
+        if (data.network === undefined && network.udp?.length && previous.nodes !== data.nodes) return json({error:'请刷新编辑器后再修改带 UDP 设置的节点'},409);
+        try { parseNodes(data.nodes, 'zh', {unique:true, cdnAddresses, udp:network.udp}); } catch(e) {return json({error:e.message},400);}
         const storedAddresses = JSON.stringify(cdnAddresses.some(value => value !== null) ? cdnAddresses : []);
         // Earlier template ids are accepted and stored in the current form.
         const selectedTemplate = normalizeTemplate(data.template ?? previous?.template ?? 'online');
         if (!selectedTemplate) return json({error:'未知模板'},400);
         const now = new Date().toISOString();
         const result = data.revision === 0
-          ? await env.DB.prepare('INSERT INTO profiles (id,nodes,template,cdn_addresses,revision,updated_at) VALUES (?,?,?,?,1,?) ON CONFLICT(id) DO NOTHING').bind(id,data.nodes,selectedTemplate,storedAddresses,now).run()
-          : await env.DB.prepare('UPDATE profiles SET nodes = ?, template = ?, cdn_addresses = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?').bind(data.nodes,selectedTemplate,storedAddresses,now,id,data.revision).run();
+          ? await env.DB.prepare('INSERT INTO profiles (id,nodes,template,cdn_addresses,network,revision,updated_at) VALUES (?,?,?,?,?,1,?) ON CONFLICT(id) DO NOTHING').bind(id,data.nodes,selectedTemplate,storedAddresses,JSON.stringify(network),now).run()
+          : await env.DB.prepare('UPDATE profiles SET nodes = ?, template = ?, cdn_addresses = ?, network = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?').bind(data.nodes,selectedTemplate,storedAddresses,JSON.stringify(network),now,id,data.revision).run();
         if (!result.meta.changes) return json({error:'此页面已在其他地方更新，请重新打开后再编辑'},409);
         return json({revision:data.revision + 1, updated_at:now});
       }
       if (parts.length === 2 && parts[1] === 'sub') {
         if (!['GET','HEAD'].includes(request.method)) return json({error:'不支持的方法'},405);
         if (!validSecret(parts[0])) return json({error:'订阅不存在'},404);
-        const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses FROM profiles WHERE id = ?').bind(await hash(parts[0])).first();
+        const targets = url.searchParams.getAll('target'), [target] = targets;
+        if (targets.length && (targets.length !== 1 || !TARGETS.includes(target))) return json({error:'未知客户端'},400);
+        const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses, network FROM profiles WHERE id = ?').bind(await hash(parts[0])).first();
         if (!row) return json({error:'订阅不存在'},404);
         const options = decodeTemplate(row.template ?? 'online');
-        let config; try {config = convert(row.nodes, await baseTemplate(options?.size), row.template ?? 'online', {cdnAddresses:JSON.parse(row.cdn_addresses)});} catch {return json({error:'配置生成失败，请检查节点或稍后重试 ACL4SSR 模板'},502);}
+        const network = target ? JSON.parse(row.network) : {};
+        let config;
+        try {
+          config = convert(row.nodes, await baseTemplate(options?.size), row.template ?? 'online', {
+            cdnAddresses:JSON.parse(row.cdn_addresses), udp:network.udp, target, preferences:network.clients?.[target]
+          });
+        } catch { return json({error:'配置生成失败，请检查节点或稍后重试 ACL4SSR 模板'},502); }
         // JSON is valid YAML 1.2 and accepted by Mihomo's YAML configuration loader.
         return new Response(request.method === 'HEAD' ? null : JSON.stringify(config,null,2),{headers:{...secureHeaders,'Content-Type':'text/yaml; charset=utf-8','Content-Disposition':'attachment; filename="subscription.yaml"','profile-update-interval':'6'}});
       }
       if (!['GET','HEAD'].includes(request.method)) return json({error:'不支持的方法'},405);
-      const asset = ['/app.js','/style.css','/favicon.svg','/nodes.js','/templates.js','/i18n.js','/groups.js'].includes(url.pathname);
+      const asset = ['/app.js','/style.css','/favicon.svg','/nodes.js','/network.js','/templates.js','/i18n.js','/groups.js'].includes(url.pathname);
       if (!asset && url.pathname !== '/' && !(parts.length === 1 && validSecret(parts[0]))) return json({error:'页面不存在'},404);
       const target = new URL(asset ? url.pathname : '/index.html',url.origin);
       const res = await env.ASSETS.fetch(new Request(target,{method:request.method}));

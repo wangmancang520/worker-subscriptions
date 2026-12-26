@@ -1,3 +1,4 @@
+import {TARGETS,DEFAULTS,validNetwork,validResolver,udpOptions} from './network.js';
 import {parseNodes,supportsCdnAddress,PROTOCOLS,protocolOf,splitNodeName,readNodeLine,writeNodeLine,duplicateNames} from './nodes.js';
 import {CHOICES,EXTRAS,DEFAULT_TEMPLATE,decodeTemplate,encodeTemplate,extraState} from './templates.js';
 import {describeGroup} from './groups.js';
@@ -52,9 +53,84 @@ function localize() {
   $('language').textContent=language==='zh'?'English':'中文';$('language').setAttribute('aria-label',t('languageAria'));
   document.querySelector('.steps').setAttribute('aria-label',language==='zh'?'操作步骤':'Progress');
   $('status').hidden=true;applyTheme();updateReveal();renderTemplates();renderPreview();validate();
-  if(view==='result') renderResult();
+  renderClient();
+  if(view==='result') renderResult($('result-target').value);
   document.title=`${t({access:'step1',nodes:'step2',result:'step3'}[view])} · ${t('brand')}`;
 }
+// Client settings are part of the collection. Selecting a link on the result
+// page only changes what is copied, never what a device will receive.
+let network = {target:'mihomo',clients:{},udp:[]}, savedNetwork = structuredClone(network);
+const targetName = id => ({openclash:'OpenClash',verge:'Clash Verge Rev',stash:'Stash'})[id] || t('target_'+id);
+const clientSettings = id => ({...DEFAULTS,...network.clients[id]});
+function clientSummary(id) {
+  if (id === 'legacy') return t('legacyHint');
+  const p = clientSettings(id);
+  return [p.dns==='client'?t('dnsManaged'):t(p.dns),t({rules:'followRules',block443:'block443',block:'blockUdp'}[p.udpPolicy]),
+    p.ipv6!=='client' && 'IPv6 '+t(p.ipv6==='on'?'turnOn':'turnOff'),p.ncsi && 'NCSI',p.sniff && 'Sniffer'].filter(Boolean).join(' · ');
+}
+function renderClient() {
+  const id=network.target, current=clientSettings(id);
+  $('target').replaceChildren(...TARGETS.map(key=>new Option(targetName(key),key)));
+  $('target').value=id;
+  $('client-hint').textContent=t('hint_'+id);
+  for(const [key,value] of Object.entries(current)) {
+    if(typeof value==='boolean') $(key).checked=value;
+    else $(key).value=value;
+  }
+  $('dns').querySelector('[value=real]').disabled=id==='stash';
+  $('sniff').parentElement.hidden=id==='stash';
+  refreshNetwork();
+}
+function refreshNetwork() {
+  const p=clientSettings(network.target);
+  $('resolvers').hidden=p.dns==='client';
+  $('gameIP').parentElement.hidden=p.dns!=='fake';
+  $('udp-hint').textContent=t(p.udpPolicy==='rules'?'udpHint':'blockHint');
+  for(const key of ['local','remote']) $(key).setAttribute('aria-invalid',String(!validResolver(p[key])));
+  $('network-error').textContent=t('invalidResolver');
+  $('network-error').hidden=validNetwork(network);
+}
+function restoreNetwork(value={}) {
+  const {target='mihomo',clients={},udp=[]}=value;
+  network=structuredClone({target,clients,udp});
+  renderClient();
+}
+$('target').onchange=()=>{
+  if(!validNetwork(network)) {
+    $('target').value=network.target;
+    $('advanced').open=true;
+    $('resolvers').querySelector('[aria-invalid=true]')?.focus();
+    return;
+  }
+  network.target=$('target').value;
+  renderClient();validate();schedulePreview(0);
+};
+$('advanced').addEventListener('input',event=>{
+  const {id,value,checked}=event.target;
+  if(!Object.hasOwn(DEFAULTS,id))return;
+  const current=clientSettings(network.target);
+  current[id]=typeof DEFAULTS[id]==='boolean'?checked:value.trim();
+  if(id==='dns' && value==='client') {
+    for(const key of ['local','remote']) if(!validResolver(current[key])) $(key).value=current[key]=DEFAULTS[key];
+  }
+  const changes=Object.entries(current).filter(([key,v])=>v!==DEFAULTS[key]);
+  if(changes.length)network.clients[network.target]=Object.fromEntries(changes);
+  else delete network.clients[network.target];
+  refreshNetwork();validate();
+});
+$('reset-client').onclick=()=>{
+  delete network.clients[network.target];
+  renderClient();validate();schedulePreview(0);
+};
+function renderLink() {
+  const id=$('result-target').value;
+  $('subscription').value=location.origin+'/'+secret+'/sub'+(id==='legacy'?'':'?target='+id);
+  $('result-network').textContent=clientSummary(id);
+  $('subscription').type='password';updateReveal();
+}
+$('result-target').onchange=()=>{$('status').hidden=true;renderLink();};
+$('view-links').onclick=()=>go('result');
+
 // Template options: a radio group per choice and a checkbox per add-on. The
 // controls are rebuilt on every change, keeping focus on the same control.
 const templateOptions=()=>decodeTemplate(selectedTemplate)||decodeTemplate(DEFAULT_TEMPLATE);
@@ -102,13 +178,19 @@ let preview=null,previewKey='',previewTimer,previewRequest;
 function schedulePreview(delay=500){clearTimeout(previewTimer);previewTimer=setTimeout(loadPreview,delay);}
 async function loadPreview() {
   if($('nodes').hidden)return;
-  const key=JSON.stringify([composed,selectedTemplate,cdnAddresses]);if(key===previewKey)return;previewKey=key;
+  if(!validNetwork(network)){
+    previewRequest?.abort();previewKey='';preview=null;
+    for(const id of ['preview-summary','preview-tweaks','preview-groups']) $(id).replaceChildren();
+    return;
+  }
+  const key=JSON.stringify([composed,selectedTemplate,cdnAddresses,network]);if(key===previewKey)return;previewKey=key;
   previewRequest?.abort();const request=previewRequest=new AbortController();
   $('preview').setAttribute('aria-busy','true');$('preview-summary').textContent=t('previewLoading');
   try {
-    const response=await fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,cdnAddresses,template:selectedTemplate}),signal:request.signal});
+    const response=await fetch('/api/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,cdnAddresses,network,template:selectedTemplate}),signal:request.signal});
     if(!response.ok)throw new Error(String(response.status));
-    renderPreview(await response.json());
+    const result=await response.json();
+    if(!request.signal.aborted)renderPreview(result);
   }catch{
     if(request.signal.aborted)return;
     previewKey='';preview=null;$('preview-summary').textContent=t('previewError');$('preview-tweaks').replaceChildren();$('preview-groups').replaceChildren();
@@ -123,6 +205,11 @@ function renderPreview(data=preview) {
     const name=document.createElement('strong');name.textContent=t(`extra_${tweak.id}`);
     line.append(name,` · ${t('previewTweakRules',tweak.rules)}`);return line;
   }));
+  if(data.target){
+    const summary=document.createElement('p');summary.className='preview-tweak';
+    summary.textContent=[targetName(data.target),clientSummary(data.target),data.fakeExceptions?t('fakeCount',data.fakeExceptions):''].filter(Boolean).join(' · ');
+    $('preview-tweaks').prepend(summary);
+  }
   for (const change of data.cdnChanges || []) {
     const line=document.createElement('p');line.className='preview-tweak';
     line.textContent=`${change.name} · ${change.from} → ${change.to}`;
@@ -150,11 +237,11 @@ function renderPreview(data=preview) {
 // Each node is a row with separate name and link fields; together they are
 // stored as one link per line with the name as its #fragment.
 const rows=()=>[...$('node-list').children];
-const fields=row=>({row,name:row.querySelector('.node-name'),link:row.querySelector('.node-link'),toggle:row.querySelector('.node-toggle'),cdn:row.querySelector('.cdn-toggle'),address:row.querySelector('.cdn-address')});
-function createRow({name='',link='',enabled=true,cdnAddress=null}={}) {
+const fields=row=>({row,udp:row.querySelector('.node-udp'),name:row.querySelector('.node-name'),link:row.querySelector('.node-link'),toggle:row.querySelector('.node-toggle'),cdn:row.querySelector('.cdn-toggle'),address:row.querySelector('.cdn-address')});
+function createRow({name='',link='',enabled=true,cdnAddress=null,udp='auto'}={}) {
   const row=$('node-template').content.firstElementChild.cloneNode(true);
   const inputs=fields(row);
-  inputs.name.value=name;
+  inputs.name.value=name;inputs.udp.value=udp;
   inputs.link.value=link;
   inputs.toggle.checked=enabled;
   inputs.cdn.checked=cdnAddress!==null;
@@ -196,12 +283,12 @@ function metadataFor(row,link) {
   return metadata;
 }
 function setRows(list) {$('node-list').replaceChildren(...(list.length?list:[{}]).map(createRow));}
-const rowsFromText=(text,addresses)=>String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map((line,i)=>({...readNodeLine(line),cdnAddress:addresses[i]??null}));
+const rowsFromText=(text,addresses)=>String(text||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean).map((line,i)=>({...readNodeLine(line),cdnAddress:addresses[i]??null,udp:network.udp[i]??'auto'}));
 // A name typed after # in the link field wins only when the name field is empty.
-function effective({name,link,toggle,cdn,address}) {
+function effective({name,link,toggle,cdn,address,udp}) {
   let value=link.value.trim(),label=name.value.trim();const enabled=toggle.checked;
   if(value.includes('#')){const split=splitNodeName(value);if(split.link!==value){value=split.link;label||=split.name;}}
-  return {name:label,link:value,enabled,cdnAddress:cdn.checked?address.value.trim():null};
+  return {name:label,link:value,enabled,udp:udp.value,cdnAddress:cdn.checked?address.value.trim():null};
 }
 function showRowError(row,message,field) {
   const error=row.querySelector('.node-error');error.textContent=error.hidden?message:`${error.textContent}${language==='zh'?'；':'; '}${message}`;error.hidden=false;
@@ -209,7 +296,11 @@ function showRowError(row,message,field) {
 }
 function validate() {
   const all=rows().map(fields),counts={};
-  all.forEach(({row,name,link,toggle,cdn,address},i)=>{
+  all.forEach(({row,name,link,toggle,cdn,address,udp},i)=>{
+    const modes=udpOptions(protocolOf(link.value));
+    udp.parentElement.hidden=modes.length===1 && udp.value==='auto';
+    udp.querySelector('[value=xudp]').disabled=!modes.includes('xudp');
+    udp.querySelector('[value=off]').disabled=!modes.includes('off');
     address.hidden=!cdn.checked;address.disabled=busy||!cdn.checked;
     address.placeholder=t('cdnPlaceholder');address.setAttribute('aria-label',t('cdnAddress',i+1));
     cdn.setAttribute('aria-label',t('cdnNode',i+1));
@@ -240,12 +331,13 @@ function validate() {
   const duplicates=duplicateNames(linked);
   for(const group of duplicates)for(const i of group)showRowError(linked[i].row,t('duplicateName',group.filter(j=>j!==i).map(j=>linked[j].number).join(language==='zh'?'、':', ')),'name');
   if(duplicates.length)messages.push(t('duplicates'));
+  network.udp=linked.some(e=>e.udp!=='auto')?linked.map(e=>e.udp):[];
   cdnAddresses=linked.some(e=>e.cdnAddress!==null)?linked.map(e=>e.cdnAddress):[];
   $('cdn-addresses').replaceChildren(...Array.from(new Set(cdnAddresses.filter(Boolean)),value=>new Option(value)));
   composed=linked.map(writeNodeLine).join('\n');parsed=[];
   try {
-    if(new TextEncoder().encode(JSON.stringify({nodes:composed,cdnAddresses,revision,template:selectedTemplate})).length>131072)throw Error(t('tooLarge'));
-    if(linked.length)parsed=parseNodes(composed,language,{cdnAddresses});
+    if(new TextEncoder().encode(JSON.stringify({nodes:composed,cdnAddresses,network,revision,template:selectedTemplate})).length>131072)throw Error(t('tooLarge'));
+    if(linked.length)parsed=parseNodes(composed,language,{cdnAddresses,udp:network.udp});
   }catch(error){
     // parseNodes numbers the links it was given; point at the matching row.
     const match=error.message.match(/^(?:第 (\d+) 行：|Line (\d+): )(.*)$/s),entry=match&&linked[+(match[1]||match[2])-1];
@@ -255,15 +347,23 @@ function validate() {
   $('validation').textContent=!filled.length?t('empty'):valid?t('valid'):messages[0];
   $('validation').className='validation'+(!filled.length?'':valid?' valid':' error');
   $('add-node').disabled=busy||all.length>=MAX_NODES;
-  $('save').disabled=busy||!valid||!decodeTemplate(selectedTemplate);updateDirty();schedulePreview();return valid;
+  const ready=valid&&validNetwork(network)&&Boolean(decodeTemplate(selectedTemplate));
+  $('save').disabled=busy||!ready;
+  updateDirty();$('view-links').hidden=!revision||dirty||busy;schedulePreview();return ready;
 }
 function addRows(list,after,focus='link') {
   const created=list.map(createRow);
   if(after)after.after(...created);else $('node-list').append(...created);
   validate();openRow(created.at(-1),focus==='link'?'.node-link':'.node-name');
 }
-function setBusy(value){busy=value;for(const id of ['open','create','key-input','nodes-back'])$(id).disabled=value;renderTemplates();$('node-list').querySelectorAll('input,textarea,button').forEach(el=>el.disabled=value);validate();}
-function updateDirty(){dirty=composed!==savedNodes||JSON.stringify(cdnAddresses)!==JSON.stringify(savedCdnAddresses)||selectedTemplate!==savedTemplate;}
+function setBusy(value){busy=value;for(const id of ['open','create','key-input','nodes-back'])$(id).disabled=value;renderTemplates();document.querySelectorAll('#node-list :is(input,textarea,button,select), #client-settings :is(input,button,select)').forEach(el=>el.disabled=value);validate();}
+function restoreEditor() {
+  restoreNetwork(savedNetwork);
+  setRows(rowsFromText(savedNodes,savedCdnAddresses));
+  selectedTemplate=savedTemplate;
+  renderTemplates();validate();dirty=false;
+}
+function updateDirty(){dirty=JSON.stringify(network)!==JSON.stringify(savedNetwork)||composed!==savedNodes||JSON.stringify(cdnAddresses)!==JSON.stringify(savedCdnAddresses)||selectedTemplate!==savedTemplate;}
 async function load(key) {
   if(!validKey(key)){toast('invalidKey',true);return;}
   setBusy(true);toast('loading');
@@ -272,18 +372,21 @@ async function load(key) {
     if(!response.ok){toast(response.status===404?'missing':'service',true);return;}
     const data=await response.json();secret=key;revision=data.revision;selectedTemplate=encodeTemplate(decodeTemplate(data.template)||decodeTemplate('online'));
     // Compare against the normalized form so opening alone is not an edit.
+    restoreNetwork(data.network);
     setRows(rowsFromText(data.nodes,data.cdnAddresses??[]));savedTemplate=selectedTemplate;
-    renderTemplates();validate();savedNodes=composed;savedCdnAddresses=cdnAddresses;dirty=false;go('nodes',{replace:true});
+    renderTemplates();validate();savedNodes=composed;savedCdnAddresses=cdnAddresses;savedNetwork=structuredClone(network);dirty=false;go('nodes',{replace:true});
   }catch{toast('network',true);}finally{setBusy(false);}
 }
-function renderResult(){
-  $('subscription').value=`${location.origin}/${secret}/sub`;$('saved-key').value=secret;$('edit-url').value=`${location.origin}/${secret}`;
+function renderResult(id=network.target){
+  $('result-target').replaceChildren(...[...TARGETS,'legacy'].map(key=>new Option(targetName(key),key)));
+  $('result-target').value=id;renderLink();
+  $('saved-key').value=secret;$('edit-url').value=`${location.origin}/${secret}`;
   $('saved-count').textContent=nodeCount(parsed.length);hideSecrets();
 }
 $('create').onclick=()=>{
   if(busy)return;
   secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');revision=0;selectedTemplate=DEFAULT_TEMPLATE;
-  setRows([]);savedNodes='';savedCdnAddresses=[];savedTemplate=DEFAULT_TEMPLATE;
+  restoreNetwork();savedNetwork=structuredClone(network);setRows([]);savedNodes='';savedCdnAddresses=[];savedTemplate=DEFAULT_TEMPLATE;
   renderTemplates();validate();dirty=false;go('nodes');rows()[0].querySelector('.node-link').focus();
 };
 $('access-form').onsubmit=e=>{e.preventDefault();if(!busy)load($('key-input').value.trim());};
@@ -386,12 +489,12 @@ $('editor').onsubmit=async e=>{
   e.preventDefault();if(busy||!validate())return;
   setBusy(true);toast('saving');
   try {
-    const response=await fetch(`/api/profiles/${secret}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,cdnAddresses,revision,template:selectedTemplate})});
+    const response=await fetch(`/api/profiles/${secret}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,cdnAddresses,network,revision,template:selectedTemplate})});
     if(!response.ok){const key=response.status===409?'conflict':response.status===503?'service':response.status===413?'tooLarge':'saveError';toast(key,true);return;}
-    const data=await response.json();revision=data.revision;savedNodes=composed;savedCdnAddresses=cdnAddresses;savedTemplate=selectedTemplate;dirty=false;go('result');
+    const data=await response.json();revision=data.revision;savedNodes=composed;savedCdnAddresses=cdnAddresses;savedNetwork=structuredClone(network);savedTemplate=selectedTemplate;dirty=false;go('result');
   }catch{toast('network',true);}finally{setBusy(false);}
 };
-$('nodes-back').onclick=()=>{if(!dirty||confirm(t('discard'))){setRows(rowsFromText(savedNodes,savedCdnAddresses));selectedTemplate=savedTemplate;renderTemplates();validate();dirty=false;go('access');}};
+$('nodes-back').onclick=()=>{if(!dirty||confirm(t('discard'))){restoreEditor();go('access');}};
 $('edit-again').onclick=()=>go('nodes');
 $('language').onclick=()=>{language=language==='zh'?'en':'zh';preferences.set('nodebook-language',language);localize();};
 $('theme').onclick=()=>{theme={system:'light',light:'dark',dark:'system'}[theme];preferences.set('nodebook-theme',theme);applyTheme();};
@@ -403,7 +506,7 @@ for(const button of document.querySelectorAll('[data-copy]'))button.onclick=asyn
 window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
 window.addEventListener('popstate',event=>{
   if(dirty&&!confirm(t('discard'))){go(view,{replace:true});return;}
-  if(dirty){setRows(rowsFromText(savedNodes,savedCdnAddresses));selectedTemplate=savedTemplate;renderTemplates();validate();dirty=false;}
+  if(dirty){restoreEditor();}
   go(event.state?.view||(secret&&revision?'nodes':'access'),{history:false});
 });
 setRows([]);localize();

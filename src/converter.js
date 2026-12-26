@@ -1,3 +1,4 @@
+import {adaptClient} from './clients.js';
 import {parseNodes} from '../public/nodes.js';
 import {applyTweaks} from './tweaks.js';
 import {composeTemplate} from './compose.js';
@@ -10,7 +11,7 @@ export const providerKey = url => url.slice(ACL_BASE.length).replace(/\.list$/, 
 
 // template: the ACL4SSR base for the chosen size. Without templateId it is
 // used exactly as given (an upstream file).
-export function convert(nodes, template, templateId, nodeOptions) {
+export function convert(nodes, template, templateId, {target, preferences, ...nodeOptions} = {}) {
   const options = templateId === undefined ? null : decodeTemplate(templateId);
   if (templateId !== undefined && !options) throw new Error('未知模板');
   if (options) template = composeTemplate(template, options);
@@ -61,6 +62,8 @@ export function convert(nodes, template, templateId, nodeOptions) {
   const policies = new Set(['DIRECT','REJECT', ...proxies.map(p => p.name), ...activeGroups.map(g => g.name)]);
   for (const g of activeGroups) for (const p of g.proxies) if (!policies.has(p)) throw new Error('模板引用未知分组');
   for (const rule of rules) if (!policies.has(rule.split(',').at(-1))) throw new Error('模板规则引用未知分组');
-  const config = {'mixed-port':7890, 'allow-lan':false, mode:'rule', 'log-level':'info', ipv6:true, proxies, 'proxy-groups':activeGroups, 'rule-providers':providers, rules};
-  return options ? applyTweaks(config, options) : config;
+  const base = {mode:'rule', proxies, 'proxy-groups':activeGroups, 'rule-providers':providers, rules};
+  const config = options ? applyTweaks(base,options) : base;
+  if (target !== undefined) return adaptClient(config,target,preferences,options?.extras);
+  return {'mixed-port':7890, 'allow-lan':false, mode:'rule', 'log-level':'info', ipv6:true, ...config};
 }

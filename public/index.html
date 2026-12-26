@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Manage proxy nodes, choose an ACL4SSR template, and keep one stable Mihomo subscription URL."><title>Nodebook · 节点簿</title><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="description" content="Manage proxy nodes, choose an ACL4SSR template, and generate stable subscriptions for OpenClash, Clash Verge Rev, Stash and Mihomo."><title>Nodebook · 节点簿</title><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3"><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
 <body>
 <header class="header"><a href="/" class="brand"><img src="/favicon.svg?v=3" width="24" height="24" alt=""><span data-t="brand">Nodebook</span></a><div class="preferences"><button id="language" class="link" aria-label="Switch language">中文</button><button id="theme" class="link" aria-label="Change theme"><span id="theme-label">System</span></button></div></header>
 <main>
@@ -7,7 +7,7 @@
 
 <section id="access" class="view" hidden aria-labelledby="access-title">
 <h1 id="access-title" tabindex="-1" data-t="accessTitle">Open or create a node collection</h1>
-<p class="lead" data-t="intro">Save your node links here and import one subscription URL into Mihomo. After editing, update that subscription in your client; the URL stays the same.</p>
+<p class="lead" data-t="intro">Save your node links here and choose a subscription URL for each client. After editing, update that subscription in your client; the URL stays the same.</p>
 <div class="box">
 <form id="access-form"><h2 data-t="returnTitle">Open existing</h2><label for="key-input" data-t="key">Access key</label><div class="row"><input id="key-input" type="password" autocomplete="off" spellcheck="false" maxlength="128" required aria-describedby="key-format"><button type="button" data-reveal="key-input" data-t="show">Show</button></div><p class="hint" id="key-format" data-t="keyFormat">16–128 letters, numbers, underscores or hyphens.</p><button id="open" type="submit" class="primary" data-t="open">Open</button></form>
 <div class="divider"></div>
@@ -31,6 +31,9 @@
       <label><span data-t="nameCol"></span><input class="node-name" maxlength="64" autocomplete="off" spellcheck="false"></label>
       <label><span data-t="linkCol"></span><textarea class="node-link" rows="2" wrap="soft" autocomplete="off" spellcheck="false" placeholder="vless:// · hysteria2:// · ss:// …"></textarea></label>
       <div class="node-actions">
+        <label class="node-udp-label" hidden><span data-t="udpRelay"></span>
+          <select class="node-udp"><option value="auto" data-t="relayAuto"></option><option value="off" data-t="relayOff"></option><option value="xudp">XUDP</option></select>
+        </label>
         <div class="cdn-controls" hidden><label><input type="checkbox" class="cdn-toggle"><span data-t="cdnToggle"></span></label><input class="cdn-address" list="cdn-addresses" autocomplete="off" spellcheck="false"></div>
         <button type="button" class="link node-remove" data-t="removeAction"></button>
       </div>
@@ -48,20 +51,50 @@
 <h2 data-t="templateTitle">Routing template</h2>
 <p class="hint" data-t="templateIntro">Built from the ACL4SSR online templates. Choose each part separately; the preview shows the groups your subscription will contain.</p>
 <div id="template-options" class="template-options"></div>
+<h2 data-t="clientTitle">Client and network</h2>
+<div id="client-settings" class="box">
+  <label for="target" data-t="clientLabel">Client</label>
+  <select id="target"></select>
+  <p class="hint" id="client-hint"></p>
+  <details id="advanced">
+    <summary data-t="advanced">Network settings</summary>
+    <div class="network-grid">
+      <label><span data-t="dnsLabel"></span><select id="dns"><option value="client" data-t="inherit"></option><option value="fake" data-t="fake"></option><option value="real" data-t="real"></option></select></label>
+      <label><span>IPv6</span><select id="ipv6"><option value="client" data-t="inherit"></option><option value="on" data-t="turnOn"></option><option value="off" data-t="turnOff"></option></select></label>
+      <label><span data-t="udpLabel"></span><select id="udpPolicy"><option value="rules" data-t="followRules"></option><option value="block443" data-t="block443"></option><option value="block" data-t="blockUdp"></option></select></label>
+    </div>
+    <p class="hint" id="udp-hint"></p>
+    <div id="resolvers" hidden>
+      <div class="network-grid">
+        <label><span data-t="localDns"></span><input id="local" type="text" maxlength="256" autocomplete="off" spellcheck="false"></label>
+        <label><span data-t="remoteDns"></span><input id="remote" type="text" maxlength="256" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <p class="hint" data-t="resolverHint"></p>
+      <label class="net-check"><input id="gameIP" type="checkbox"><span data-t="gameIP"></span></label>
+    </div>
+    <label class="net-check"><input id="ncsi" type="checkbox"><span data-t="ncsi"></span></label>
+    <label class="net-check"><input id="sniff" type="checkbox"><span data-t="sniff"></span></label>
+    <button type="button" class="link" id="reset-client" data-t="resetClient"></button>
+  </details>
+  <p class="validation error" id="network-error" role="alert" hidden></p>
+</div>
 <section id="preview" class="preview" aria-labelledby="preview-title">
 <div class="preview-head"><h3 id="preview-title" data-t="previewTitle">Subscription preview</h3><span id="preview-summary" class="muted" aria-live="polite"></span></div>
 <div id="preview-tweaks" class="preview-tweaks"></div>
 <div id="preview-groups" class="preview-groups"></div>
 </section>
 <p class="hint"><span data-t="templateSource">Groups and rule lists come from ACL4SSR; the special optimizations are this project's own.</span> <a href="https://github.com/ACL4SSR/ACL4SSR/tree/master/Clash/config" target="_blank" rel="noreferrer" data-t="source">Source</a></p>
-<div class="actions"><button id="nodes-back" type="button" class="link" data-t="back">Back</button><button id="save" type="submit" class="primary" disabled data-t="save">Save</button></div>
+<div class="actions"><button id="nodes-back" type="button" class="link" data-t="back">Back</button><button id="view-links" type="button" data-t="viewLinks" hidden></button><button id="save" type="submit" class="primary" disabled data-t="save">Save</button></div>
 </form>
 </section>
 
 <section id="result" class="view" hidden aria-labelledby="result-title">
 <h1 id="result-title" tabindex="-1" data-t="resultTitle">Saved</h1>
-<p class="lead"><span data-t="resultCopy">Import the subscription URL into your Mihomo client. After changing nodes, update the subscription in the client.</span> <span id="saved-count" class="muted"></span></p>
+<p class="lead"><span data-t="resultCopy">Select your client and import its subscription URL. After changing nodes, update the subscription in the client.</span> <span id="saved-count" class="muted"></span></p>
 <div class="box">
+<label for="result-target" data-t="clientLabel"></label>
+<select id="result-target"></select>
+<p id="result-network" class="hint" aria-live="polite"></p>
 <label for="subscription" data-t="subscription">Subscription URL</label><div class="row"><input id="subscription" type="password" readonly><button data-copy="subscription" data-t="copy">Copy</button><button data-reveal="subscription" data-t="show">Show</button></div>
 <label for="saved-key" data-t="key">Access key</label><div class="row"><input id="saved-key" type="password" readonly><button data-copy="saved-key" data-t="copy">Copy</button><button data-reveal="saved-key" data-t="show">Show</button></div>
 <label for="edit-url" data-t="editUrl">Edit URL</label><div class="row"><input id="edit-url" type="password" readonly><button data-copy="edit-url" data-t="copy">Copy</button><button data-reveal="edit-url" data-t="show">Show</button></div>

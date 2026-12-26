@@ -1,4 +1,6 @@
+import {udpOptions} from './network.js';
 const errors = {
+  "节点不支持该 UDP 设置": "UDP setting is unavailable for this protocol",
   "节点链接格式无效": "Invalid node link format",
   "链接包含无效的编码字符": "The link contains invalid encoded characters",
   "请输入节点链接": "Enter at least one node link",
@@ -312,10 +314,13 @@ function applyCdnAddress(proxy, address) {
 // Returns the enabled nodes; disabled lines are still checked so they can be
 // re-enabled safely. Line numbers and automatic names count every line.
 // unique: reject clashing names (saving); otherwise number them (old profiles).
-export function parseNodes(text, language = 'zh', {unique = false, cdnAddresses = [], onCdnOverride} = {}) {
+export function parseNodes(text, language = 'zh', {unique = false, cdnAddresses = [], udp = [], onCdnOverride} = {}) {
   if (typeof text !== 'string' || !text.trim()) throw new Error(language === 'zh' ? '请输入节点链接' : 'Enter at least one node link');
   const lines = text.trim().split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   if (lines.length > 200) throw new Error(language === 'zh' ? '最多保存 200 个节点' : 'Use no more than 200 nodes');
+  if (!Array.isArray(udp) || (udp.length && udp.length !== lines.length)) {
+    throw new Error(language === 'zh' ? 'UDP 设置与节点列表不匹配' : 'UDP settings do not match the nodes');
+  }
   if (!Array.isArray(cdnAddresses) || (cdnAddresses.length && cdnAddresses.length !== lines.length)) {
     const message = '优选地址设置与节点列表不匹配';
     throw new Error(language === 'zh' ? message : englishError(message));
@@ -335,6 +340,9 @@ export function parseNodes(text, language = 'zh', {unique = false, cdnAddresses 
         proxy = type === 'hysteria2' ? hysteria2(u) : type === 'tuic' ? tuic(u) : vlessOrTrojan(u, type);
         name = decodeURIComponent(u.hash.slice(1));
       }
+      if (udp.length && !udpOptions(type).includes(udp[i])) throw new Error('节点不支持该 UDP 设置');
+      if (udp[i] === 'off') proxy.udp = false;
+      if (udp[i] === 'xudp') proxy['packet-encoding'] = 'xudp';
       const originalServer = proxy.server;
       if (cdnAddresses[i] !== undefined && cdnAddresses[i] !== null) applyCdnAddress(proxy, cdnAddresses[i]);
       let label = nodeLabel(name.trim(), type, i);
