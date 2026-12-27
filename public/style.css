@@ -209,8 +209,13 @@ button.link:hover:not(:disabled) { color: var(--text); }
 #client-settings { margin-top: 8px; }
 #target, #result-target { width: 100%; max-width: 24rem; }
 #client-hint, #result-network, #advanced .hint { margin-top: 6px; }
-#advanced { border-top: 1px solid var(--border); padding-top: 12px; }
-#advanced summary { font-weight: 500; cursor: pointer; }
+#client-settings details { border-top: 1px solid var(--border); padding-top: 12px; }
+#client-settings summary { font-weight: 500; cursor: pointer; }
+#ua-settings { margin-top: 12px; }
+#ua-settings .hint { margin: 8px 0; }
+#ua-test { width: 100%; }
+#ua-recent { padding-left: 1.4rem; overflow-wrap: anywhere; }
+#ua-recent li + li { margin-top: 6px; }
 .network-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: 8px 16px; margin-top: 12px; }
 .network-grid label { display: grid; gap: 4px; margin: 0; min-width: 0; font-size: .9rem; }
 .network-grid :is(select,input) { width: 100%; min-width: 0; }

@@ -1,4 +1,4 @@
-import {TARGETS,DEFAULTS,validNetwork,validResolver,udpOptions} from './network.js';
+import {TARGETS,DEFAULTS,validNetwork,validResolver,udpOptions,validAliases,resolveSubscription} from './network.js';
 import {parseNodes,supportsCdnAddress,PROTOCOLS,protocolOf,splitNodeName,readNodeLine,writeNodeLine,duplicateNames} from './nodes.js';
 import {CHOICES,EXTRAS,DEFAULT_TEMPLATE,decodeTemplate,encodeTemplate,extraState} from './templates.js';
 import {describeGroup} from './groups.js';
@@ -59,15 +59,51 @@ function localize() {
 }
 // Client settings are part of the collection. Selecting a link on the result
 // page only changes what is copied, never what a device will receive.
-let network = {target:'mihomo',clients:{},udp:[]}, savedNetwork = structuredClone(network);
+let network = {target:'mihomo',clients:{},udp:[],aliases:{},recordUA:false}, savedNetwork = structuredClone(network);
+let recent=[];
 const targetName = id => ({openclash:'OpenClash',verge:'Clash Verge Rev',stash:'Stash'})[id] || t('target_'+id);
 const clientSettings = id => ({...DEFAULTS,...network.clients[id]});
 function clientSummary(id) {
+  if (id === 'auto') return t('autoHint');
   if (id === 'legacy') return t('legacyHint');
   const p = clientSettings(id);
   return [p.dns==='client'?t('dnsManaged'):t(p.dns),t({rules:'followRules',block443:'block443',block:'blockUdp'}[p.udpPolicy]),
     p.ipv6!=='client' && 'IPv6 '+t(p.ipv6==='on'?'turnOn':'turnOff'),p.ncsi && 'NCSI',p.sniff && 'Sniffer'].filter(Boolean).join(' · ');
 }
+const matchLabel=match=>targetName(match.target)+' · '+t('match_'+match.source);
+function testUA() {
+  const ua=$('ua-test').value.trim();
+  $('ua-match').textContent=ua && validAliases(network.aliases) ? matchLabel(resolveSubscription(ua,network.aliases)) : '';
+}
+function renderDetection() {
+  $('aliases').replaceChildren(...TARGETS.map(id=>{
+    const label=document.createElement('label'), input=document.createElement('input');
+    input.type='text';input.autocomplete='off';input.spellcheck=false;input.maxLength=48;
+    input.value=network.aliases[id] || '';input.placeholder='My-'+id;
+    input.oninput=()=>{
+      const name=input.value.trim();
+      if(name)network.aliases[id]=name;else delete network.aliases[id];
+      refreshNetwork();validate();testUA();
+    };
+    label.append(targetName(id),input);return label;
+  }));
+  $('record-ua').checked=network.recordUA;
+  $('ua-recent').replaceChildren(...recent.map(entry=>{
+    const item=document.createElement('li');
+    const time=new Date(entry.at).toLocaleString(language==='zh'?'zh-CN':'en');
+    item.textContent=[time,entry.product || '—',matchLabel(entry)].join(' · ');
+    return item;
+  }));
+  $('ua-recent').hidden=!network.recordUA || !recent.length;
+  testUA();
+}
+$('ua-test').oninput=testUA;
+$('ua-test').onkeydown=e=>{if(e.key==='Enter')e.preventDefault();};
+$('record-ua').onchange=()=>{
+  network.recordUA=$('record-ua').checked;
+  $('ua-recent').hidden=!network.recordUA || !recent.length;
+  validate();
+};
 function renderClient() {
   const id=network.target, current=clientSettings(id);
   $('target').replaceChildren(...TARGETS.map(key=>new Option(targetName(key),key)));
@@ -79,6 +115,7 @@ function renderClient() {
   }
   $('dns').querySelector('[value=real]').disabled=id==='stash';
   $('sniff').parentElement.hidden=id==='stash';
+  renderDetection();
   refreshNetwork();
 }
 function refreshNetwork() {
@@ -88,16 +125,19 @@ function refreshNetwork() {
   $('udp-hint').textContent=t(p.udpPolicy==='rules'?'udpHint':'blockHint');
   for(const key of ['local','remote']) $(key).setAttribute('aria-invalid',String(!validResolver(p[key])));
   $('network-error').textContent=t('invalidResolver');
-  $('network-error').hidden=validNetwork(network);
+  $('network-error').hidden=validResolver(p.local) && validResolver(p.remote);
+  $('alias-error').hidden=validAliases(network.aliases);
 }
 function restoreNetwork(value={}) {
-  const {target='mihomo',clients={},udp=[]}=value;
-  network=structuredClone({target,clients,udp});
+  const {target='mihomo',clients={},udp=[],aliases={},recordUA=false}=value;
+  network=structuredClone({target,clients,udp,aliases,recordUA});
+  $('ua-test').value='';
   renderClient();
 }
 $('target').onchange=()=>{
   if(!validNetwork(network)) {
     $('target').value=network.target;
+    if(!validAliases(network.aliases)) { $('ua-settings').open=true;return; }
     $('advanced').open=true;
     $('resolvers').querySelector('[aria-invalid=true]')?.focus();
     return;
@@ -124,7 +164,7 @@ $('reset-client').onclick=()=>{
 };
 function renderLink() {
   const id=$('result-target').value;
-  $('subscription').value=location.origin+'/'+secret+'/sub'+(id==='legacy'?'':'?target='+id);
+  $('subscription').value=location.origin+'/'+secret+'/sub'+(id==='auto'?'':'?target='+id);
   $('result-network').textContent=clientSummary(id);
   $('subscription').type='password';updateReveal();
 }
@@ -372,13 +412,14 @@ async function load(key) {
     if(!response.ok){toast(response.status===404?'missing':'service',true);return;}
     const data=await response.json();secret=key;revision=data.revision;selectedTemplate=encodeTemplate(decodeTemplate(data.template)||decodeTemplate('online'));
     // Compare against the normalized form so opening alone is not an edit.
+    recent=data.recent || [];
     restoreNetwork(data.network);
     setRows(rowsFromText(data.nodes,data.cdnAddresses??[]));savedTemplate=selectedTemplate;
     renderTemplates();validate();savedNodes=composed;savedCdnAddresses=cdnAddresses;savedNetwork=structuredClone(network);dirty=false;go('nodes',{replace:true});
   }catch{toast('network',true);}finally{setBusy(false);}
 }
-function renderResult(id=network.target){
-  $('result-target').replaceChildren(...[...TARGETS,'legacy'].map(key=>new Option(targetName(key),key)));
+function renderResult(id='auto'){
+  $('result-target').replaceChildren(...['auto',...TARGETS,'legacy'].map(key=>new Option(targetName(key),key)));
   $('result-target').value=id;renderLink();
   $('saved-key').value=secret;$('edit-url').value=`${location.origin}/${secret}`;
   $('saved-count').textContent=nodeCount(parsed.length);hideSecrets();
@@ -386,7 +427,7 @@ function renderResult(id=network.target){
 $('create').onclick=()=>{
   if(busy)return;
   secret=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');revision=0;selectedTemplate=DEFAULT_TEMPLATE;
-  restoreNetwork();savedNetwork=structuredClone(network);setRows([]);savedNodes='';savedCdnAddresses=[];savedTemplate=DEFAULT_TEMPLATE;
+  recent=[];restoreNetwork();savedNetwork=structuredClone(network);setRows([]);savedNodes='';savedCdnAddresses=[];savedTemplate=DEFAULT_TEMPLATE;
   renderTemplates();validate();dirty=false;go('nodes');rows()[0].querySelector('.node-link').focus();
 };
 $('access-form').onsubmit=e=>{e.preventDefault();if(!busy)load($('key-input').value.trim());};
@@ -491,6 +532,7 @@ $('editor').onsubmit=async e=>{
   try {
     const response=await fetch(`/api/profiles/${secret}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({nodes:composed,cdnAddresses,network,revision,template:selectedTemplate})});
     if(!response.ok){const key=response.status===409?'conflict':response.status===503?'service':response.status===413?'tooLarge':'saveError';toast(key,true);return;}
+    if(!network.recordUA){recent=[];$('ua-recent').replaceChildren();}
     const data=await response.json();revision=data.revision;savedNodes=composed;savedCdnAddresses=cdnAddresses;savedNetwork=structuredClone(network);savedTemplate=selectedTemplate;dirty=false;go('result');
   }catch{toast('network',true);}finally{setBusy(false);}
 };

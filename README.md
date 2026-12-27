@@ -17,7 +17,7 @@
 
 ## 功能亮点
 
-- **固定订阅地址**：更新节点后，客户端直接更新订阅，无需重新导入链接。
+- **统一订阅地址**：所有设备可使用同一链接。按 User-Agent 自动选择客户端设置，也支持手动指定。
 - **个人编辑页面**：通过 `/访问密钥` 打开之前保存的节点，支持多份独立节点集合。
 - **D1 持久化**：数据保存在自己的 Cloudflare 数据库，重新部署 Worker 后仍可使用。
 - **Worker 内转换**：不依赖第三方订阅转换站，不向模板服务器发送节点信息。
@@ -48,7 +48,7 @@ flowchart LR
 | --- | --- |
 | `/` | 创建访问密钥和节点集合 |
 | `/:secret` | 读取并编辑指定集合 |
-| `/:secret/sub` | 旧版 Mihomo 输出，保留原有默认值 |
+| `/:secret/sub` | 按订阅请求的 User-Agent 自动选择客户端，未知时保留原版输出 |
 | `/:secret/sub?target=verge` | 下载 Clash Verge Rev 配置，其他端见下表 |
 
 ## 部署
@@ -124,7 +124,7 @@ npm test
 1. 打开首页。老用户输入访问密钥并点击「打开」，新用户点击「生成密钥」。
 2. 逐个填写节点的名称（可留空自动命名）和链接，或在链接框一次粘贴多行链接；可拖动调整顺序，关闭「启用」的节点只保存在网站上，不进入订阅。页面会显示数量、类型、格式和重名检查结果。新密钥在保存节点后才写入数据库。
 3. 选择分流模板和目标客户端，按需展开高级网络设置。可切换客户端逐一配置，核对预览后统一保存。新配置默认为完整 + 手动选择 + 标准拦截 + Steam 连接优化。
-4. 在结果页选择客户端，复制完整链接并导入。切换结果页的客户端只改变待复制的链接。已有集合可直接点「查看订阅」。
+4. 在结果页复制「自动识别」的统一链接，导入各设备。也可选择固定客户端，切换选项只改变待复制的链接。已有集合可直接点「查看订阅」。
 5. 以后通过编辑网址或密钥打开配置，修改并保存，在客户端更新原订阅即可。
 
 使用 Cloudflare CDN 的节点可逐行勾选「使用 Cloudflare 优选地址」，填写 IPv4、IPv6 或域名，也可复用同一订阅中已填写的地址。支持 VLESS、VMess、Trojan 的 TLS + WebSocket，以及 VLESS 的 TLS + XHTTP（含 packet-up 模式）。预览显示每个启用节点实际发生的地址替换。直连节点默认使用原地址，即使与 CDN 节点共用域名也可独立配置。
@@ -135,17 +135,30 @@ npm test
 
 ## 客户端与网络设置
 
-升级已有部署时，先应用 `migrations/0004_network.sql`，再更新 Worker。项目的 `npm run deploy` 已按此顺序处理。迁移为已有集合补充空网络设置，老链接仍可更新节点和模板。
+升级时先运行 D1 迁移至 `0005_recent.sql`，再更新 Worker。项目的 `npm run deploy` 已按此顺序处理。
+
+### 统一链接和自动识别
+
+已有的无参数链接也会立即启用自动识别，无需重新保存。所有设备都可以导入 `https://你的域名/访问密钥/sub`。编辑器的目标客户端只决定正在编辑和预览的设置。
 
 | 订阅路径 | 默认行为 |
 | --- | --- |
+| `/:secret/sub` 或 `/:secret/sub?target=auto` | 按 UA 匹配，未识别时使用兼容模式 |
 | `/:secret/sub?target=openclash` | 由 OpenClash 管理监听、局域网、TUN 和 DNS |
 | `/:secret/sub?target=verge` | 由 Clash Verge Rev 管理端口、系统代理和 TUN，注意检查 GUI 的 DNS 覆写 |
 | `/:secret/sub?target=stash` | 按 Stash 格式转换 Hysteria2 认证和证书指纹、TUIC 的 new-reno 命名，沿用客户端 Fake-IP 机制 |
 | `/:secret/sub?target=mihomo` | 通用 Mihomo，保留混合端口 7890，适合直接运行 |
-| `/:secret/sub` | 保留原有端口、局域网、IPv6 和节点 UDP 默认值，忽略下述网络设置 |
+| `/:secret/sub?target=legacy` | 始终保留原有端口、局域网、IPv6 和节点 UDP 默认值，忽略下述网络设置 |
 
-**首次试用** 建议保留旧订阅，另行导入对应客户端的新链接。先确认节点、规则集和常用网站，再单独开启 DNS 或 UDP 选项。遇到问题可切回旧订阅，也可在编辑页恢复当前客户端默认值、保存并刷新订阅。节点和模板的修改会同步到所有链接。
+固定的 `target` 优先，其次匹配当前集合的自定义 UA，最后使用内置规则。只看 UA 开头、斜杠或空白前的产品名，忽略大小写和版本。内置识别包括 `OpenClash`、`clash-verge`、`clash-verge-rev`、`Stash`、`StashCore`、`mihomo` 和 `clash.meta`。缺失 UA、普通浏览器、仅有 `Clash` 等无法区分的请求沿用原版配置。无效或重复的 target 返回 400。
+
+**OpenClash 提示** 部分版本的订阅 UA 默认为 `clash-verge/v2.4.5`，会匹配到 Verge。在路由器「配置订阅」中编辑对应订阅，将 User-Agent 改为 `OpenClash` 并更新。若两个客户端发送完全相同的 UA，服务器无法区分，请修改其中一个客户端的订阅 UA 或使用固定链接。
+
+在「客户端与网络 → 自动识别与订阅记录」中，每种客户端可设置一个自定义产品名。例如将 `Home-Router` 填入 OpenClash，即可匹配 `Home-Router/1.0`。名称仅限 1–48 个英文字母、数字、点、短横线或下划线，以字母或数字开头，不能重复。测试框在本地运行，保存后规则才会生效。UA 仅用于选择配置，不能用于身份认证。
+
+默认不记录下载。勾选记录并保存后，刷新编辑页可看到最近 8 次成功 GET 的时间、UA 产品名、配置类型和匹配方式。D1 不保存完整 UA、请求地址或 IP。请勿把密钥放入 UA。HEAD 不写记录，取消勾选并保存会清空记录。订阅响应带有 `X-Nodebook-Target` 和 `X-Nodebook-Match` 供诊断，并设置 `Vary: User-Agent` 和 `Cache-Control: no-store`。
+
+### 网络选项
 
 - **DNS** 默认由客户端管理。开启分流解析后，`.cn`、ChinaDomain、局域网域名、节点主机名及已启用的 Steam / Epic 优化域名使用第一个上游，其余使用第二个。初始值为 `223.5.5.5` 和 `https://1.1.1.1/dns-query`。支持 IPv4、IPv4 加端口或不带认证和查询串的 HTTPS DoH 地址。有内网域名时请把第一个上游改为可解析这些域名的本地 DNS，避免转发回路。Worker 不代查 DNS。
 - **Fake-IP** 默认排除局域网域名。可让已启用的游戏优化域名也返回真实 IP，范围沿用原有精确或后缀规则。Mihomo 另可选真实 IP 模式。Windows 网络检测开关添加 NCSI 直连规则，在分流 DNS 下也使用第一个上游并返回真实 IP。
@@ -228,11 +241,13 @@ ACL4SSR 原版没有的直连规则，可在任何规模上勾选。规则排在
 
 `cdnAddresses` 与非空节点行一一对应（含停用行），每项为优选地址或 `null`，空数组表示全部关闭。
 
-`network` 示例，`target` 只指定编辑器默认选择和预览目标。订阅输出由链接中的 `target` 独立决定。
+`network` 示例，`target` 只指定编辑器默认选择和预览目标。自动识别使用可选的 `aliases`，`recordUA` 默认关闭。
 
 ```json
 {
   "target": "verge",
+  "aliases": {"openclash": "Home-Router"},
+  "recordUA": false,
   "clients": {
     "verge": {"dns": "fake", "gameIP": true, "ncsi": true},
     "stash": {"ipv6": "off"}

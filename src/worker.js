@@ -1,4 +1,4 @@
-import {TARGETS,validNetwork} from '../public/network.js';
+import {TARGETS,validNetwork,resolveSubscription} from '../public/network.js';
 import {convert, parseNodes} from './converter.js';
 import {BASE_URLS,decodeTemplate,normalizeTemplate} from '../public/templates.js';
 import {TWEAKS} from './tweaks.js';
@@ -30,8 +30,21 @@ async function readJson(request, url) {
 // Shown in the preview when the editor has no valid enabled nodes yet.
 const SAMPLE_NODES = ['HK 香港 01','JP 日本 01','US 美国 01','SG 新加坡 01','TW 台湾 01','KR 韩国 01']
   .map(name => `hysteria2://sample@example.com:443#${encodeURIComponent(name)}`).join('\n');
+// Keep at most eight successful GETs. Append atomically without modifying the
+// editor revision. A concurrent save (including opt-out) invalidates the write.
+async function recordDownload(db,id,revision,match) {
+  try {
+    const entry=JSON.stringify({...match,at:new Date().toISOString()});
+    await db.prepare(`UPDATE profiles SET recent = json_insert(
+      CASE WHEN json_array_length(recent) >= 8 THEN json_remove(recent,'$[0]') ELSE recent END,
+      '$[#]', json(?)) WHERE id = ? AND revision = ?`).bind(entry,id,revision).run();
+  } catch {
+    console.warn('Unable to update subscription history');
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url), parts = url.pathname.split('/').filter(Boolean);
     try {
       // Groups the subscription would contain for a template and the editor's nodes.
@@ -64,10 +77,10 @@ export default {
         if (!validSecret(secret)) return json({error:'暗号需为 16–128 位字母、数字、下划线或短横线'},400);
         const id = await hash(secret);
         if (request.method === 'GET') {
-          const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses, network, revision, updated_at FROM profiles WHERE id = ?').bind(id).first();
+          const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses, network, recent, revision, updated_at FROM profiles WHERE id = ?').bind(id).first();
           if (!row) return json({error:'未找到此暗号，可在此页面创建'},404);
-          const {cdn_addresses, network, ...profile} = row;
-          return json({...profile, network:JSON.parse(network), cdnAddresses:JSON.parse(cdn_addresses)});
+          const {cdn_addresses, network, recent, ...profile} = row;
+          return json({...profile, network:JSON.parse(network), recent:JSON.parse(recent).reverse(), cdnAddresses:JSON.parse(cdn_addresses)});
         }
         if (request.method !== 'PUT') return json({error:'不支持的方法'},405);
         const {data, error} = await readJson(request, url); if (error) return error;
@@ -91,27 +104,40 @@ export default {
         const now = new Date().toISOString();
         const result = data.revision === 0
           ? await env.DB.prepare('INSERT INTO profiles (id,nodes,template,cdn_addresses,network,revision,updated_at) VALUES (?,?,?,?,?,1,?) ON CONFLICT(id) DO NOTHING').bind(id,data.nodes,selectedTemplate,storedAddresses,JSON.stringify(network),now).run()
-          : await env.DB.prepare('UPDATE profiles SET nodes = ?, template = ?, cdn_addresses = ?, network = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?').bind(data.nodes,selectedTemplate,storedAddresses,JSON.stringify(network),now,id,data.revision).run();
+          : await env.DB.prepare(`UPDATE profiles SET nodes = ?, template = ?, cdn_addresses = ?, network = ?,
+              recent = CASE WHEN ? THEN recent ELSE '[]' END, revision = revision + 1, updated_at = ?
+              WHERE id = ? AND revision = ?`).bind(data.nodes,selectedTemplate,storedAddresses,JSON.stringify(network),network.recordUA ? 1 : 0,now,id,data.revision).run();
         if (!result.meta.changes) return json({error:'此页面已在其他地方更新，请重新打开后再编辑'},409);
         return json({revision:data.revision + 1, updated_at:now});
       }
       if (parts.length === 2 && parts[1] === 'sub') {
         if (!['GET','HEAD'].includes(request.method)) return json({error:'不支持的方法'},405);
         if (!validSecret(parts[0])) return json({error:'订阅不存在'},404);
-        const targets = url.searchParams.getAll('target'), [target] = targets;
-        if (targets.length && (targets.length !== 1 || !TARGETS.includes(target))) return json({error:'未知客户端'},400);
-        const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses, network FROM profiles WHERE id = ?').bind(await hash(parts[0])).first();
+        const targets = url.searchParams.getAll('target'), [requested] = targets;
+        if (targets.length && (targets.length !== 1 || ![...TARGETS,'auto','legacy'].includes(requested))) return json({error:'未知客户端'},400);
+        const id=await hash(parts[0]);
+        const row = await env.DB.prepare('SELECT nodes, template, cdn_addresses, network, revision FROM profiles WHERE id = ?').bind(id).first();
         if (!row) return json({error:'订阅不存在'},404);
         const options = decodeTemplate(row.template ?? 'online');
-        const network = target ? JSON.parse(row.network) : {};
+        const network = JSON.parse(row.network);
+        const match=resolveSubscription(request.headers.get('User-Agent'),network.aliases,requested);
+        const target=match.target==='legacy' ? undefined : match.target;
         let config;
         try {
           config = convert(row.nodes, await baseTemplate(options?.size), row.template ?? 'online', {
-            cdnAddresses:JSON.parse(row.cdn_addresses), udp:network.udp, target, preferences:network.clients?.[target]
+            cdnAddresses:JSON.parse(row.cdn_addresses), udp:target ? network.udp : undefined, target, preferences:network.clients?.[target]
           });
         } catch { return json({error:'配置生成失败，请检查节点或稍后重试 ACL4SSR 模板'},502); }
+        if (network.recordUA && request.method==='GET') {
+          const task=recordDownload(env.DB,id,row.revision,match);
+          if (ctx?.waitUntil) ctx.waitUntil(task);
+          else await task;
+        }
         // JSON is valid YAML 1.2 and accepted by Mihomo's YAML configuration loader.
-        return new Response(request.method === 'HEAD' ? null : JSON.stringify(config,null,2),{headers:{...secureHeaders,'Content-Type':'text/yaml; charset=utf-8','Content-Disposition':'attachment; filename="subscription.yaml"','profile-update-interval':'6'}});
+        return new Response(request.method === 'HEAD' ? null : JSON.stringify(config,null,2),{headers:{
+          ...secureHeaders,'Content-Type':'text/yaml; charset=utf-8','Content-Disposition':'attachment; filename="subscription.yaml"',
+          'profile-update-interval':'6','Vary':'User-Agent','X-Nodebook-Target':match.target,'X-Nodebook-Match':match.source
+        }});
       }
       if (!['GET','HEAD'].includes(request.method)) return json({error:'不支持的方法'},405);
       const asset = ['/app.js','/style.css','/favicon.svg','/nodes.js','/network.js','/templates.js','/i18n.js','/groups.js'].includes(url.pathname);

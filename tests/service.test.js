@@ -37,6 +37,7 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
   db.exec(readFileSync(new URL('../migrations/0002_template.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0003_cdn_addresses.sql',import.meta.url),'utf8'));
   db.exec(readFileSync(new URL('../migrations/0004_network.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('../migrations/0005_recent.sql',import.meta.url),'utf8'));
   const env = {DB:{prepare(sql) {return {bind(...values) {return {async first() {return db.prepare(sql).get(...values);},async run() {return {meta:db.prepare(sql).run(...values)};}};}};}},ASSETS:{fetch:async () => new Response('<html>editor</html>')}};
   const secret = 'test-secret-123456789';
   const call = (path,method='GET',data,origin='https://test.example') => worker.fetch(new Request(`https://test.example${path}`,{method,headers:{'Content-Type':'application/json',Origin:origin},...(data ? {body:JSON.stringify(data)} : {})}),env);
@@ -117,6 +118,7 @@ test('upgrade, preview and independently update stable client URLs without chang
   const hash=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key))).toString('hex');
   db.prepare('INSERT INTO profiles (id,nodes,updated_at) VALUES (?,?,?)').run(hash,node,'2026-01-01');
   migrate('0004_network');
+  migrate('0005_recent');
   const env={DB:{prepare(sql){return {bind(...args){return {
     first:()=>db.prepare(sql).get(...args), run:()=>({meta:db.prepare(sql).run(...args)})
   };}};}}};

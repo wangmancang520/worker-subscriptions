@@ -7,7 +7,7 @@
 
 <section id="access" class="view" hidden aria-labelledby="access-title">
 <h1 id="access-title" tabindex="-1" data-t="accessTitle">Open or create a node collection</h1>
-<p class="lead" data-t="intro">Save your node links here and choose a subscription URL for each client. After editing, update that subscription in your client; the URL stays the same.</p>
+<p class="lead" data-t="intro">Use one subscription URL across devices. Each client gets its own network settings.</p>
 <div class="box">
 <form id="access-form"><h2 data-t="returnTitle">Open existing</h2><label for="key-input" data-t="key">Access key</label><div class="row"><input id="key-input" type="password" autocomplete="off" spellcheck="false" maxlength="128" required aria-describedby="key-format"><button type="button" data-reveal="key-input" data-t="show">Show</button></div><p class="hint" id="key-format" data-t="keyFormat">16–128 letters, numbers, underscores or hyphens.</p><button id="open" type="submit" class="primary" data-t="open">Open</button></form>
 <div class="divider"></div>
@@ -77,6 +77,19 @@
     <button type="button" class="link" id="reset-client" data-t="resetClient"></button>
   </details>
   <p class="validation error" id="network-error" role="alert" hidden></p>
+  <details id="ua-settings">
+    <summary data-t="uaTitle">Automatic client detection</summary>
+    <p class="hint" data-t="autoHint"></p>
+    <p class="hint" data-t="uaHelp"></p>
+    <div id="aliases" class="network-grid"></div>
+    <p class="validation error" id="alias-error" data-t="aliasError" role="alert" hidden></p>
+    <label for="ua-test" data-t="uaTest"></label>
+    <input id="ua-test" type="text" maxlength="256" autocomplete="off" spellcheck="false" placeholder="OpenClash/1.0">
+    <p class="hint" id="ua-match" aria-live="polite"></p>
+    <label class="net-check"><input id="record-ua" type="checkbox"><span data-t="uaRecord"></span></label>
+    <p class="hint" data-t="uaPrivacy"></p>
+    <ol id="ua-recent" class="hint" hidden></ol>
+  </details>
 </div>
 <section id="preview" class="preview" aria-labelledby="preview-title">
 <div class="preview-head"><h3 id="preview-title" data-t="previewTitle">Subscription preview</h3><span id="preview-summary" class="muted" aria-live="polite"></span></div>
@@ -90,9 +103,9 @@
 
 <section id="result" class="view" hidden aria-labelledby="result-title">
 <h1 id="result-title" tabindex="-1" data-t="resultTitle">Saved</h1>
-<p class="lead"><span data-t="resultCopy">Select your client and import its subscription URL. After changing nodes, update the subscription in the client.</span> <span id="saved-count" class="muted"></span></p>
+<p class="lead"><span data-t="resultCopy">Import the same URL on all devices or choose a specific client.</span> <span id="saved-count" class="muted"></span></p>
 <div class="box">
-<label for="result-target" data-t="clientLabel"></label>
+<label for="result-target" data-t="linkMode"></label>
 <select id="result-target"></select>
 <p id="result-network" class="hint" aria-live="polite"></p>
 <label for="subscription" data-t="subscription">Subscription URL</label><div class="row"><input id="subscription" type="password" readonly><button data-copy="subscription" data-t="copy">Copy</button><button data-reveal="subscription" data-t="show">Show</button></div>

@@ -1,0 +1,1 @@
+ALTER TABLE profiles ADD COLUMN recent TEXT NOT NULL DEFAULT '[]';

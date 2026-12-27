@@ -1,6 +1,32 @@
-// Shared by the editor and Worker. An absent target in a subscription URL
-// always means the legacy output, independent of the editor's last selection.
+// Shared by the editor and Worker. The editor's selected client only controls preview.
 export const TARGETS = ['mihomo','openclash','verge','stash'];
+const products = new Map([
+  ['openclash','openclash'], ['open-clash','openclash'],
+  ['clash-verge','verge'], ['clash-verge-rev','verge'], ['clashverge','verge'],
+  ['clashvergerev','verge'], ['stash','stash'], ['stashcore','stash'],
+  ['mihomo','mihomo'], ['clash.meta','mihomo'], ['clashmeta','mihomo']
+]);
+const productPattern = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+export function validAliases(aliases) {
+  if (!only(aliases,TARGETS)) return false;
+  const names=Object.values(aliases);
+  return names.every(name=>typeof name==='string' && productPattern.test(name))
+    && new Set(names.map(name=>name.toLowerCase())).size===names.length;
+}
+
+// Match the first product only. A browser comment or trailing core name is
+// not a reliable indication of which application requested the subscription.
+export function resolveSubscription(ua, aliases={}, requested) {
+  const name=(ua || '').trim().split(/[\/\s]/,1)[0];
+  const product=productPattern.test(name) ? name : '';
+  const key=product.toLowerCase();
+  if (requested && requested!=='auto') return {product,target:requested,source:'explicit'};
+  const custom=TARGETS.find(id=>aliases[id]?.toLowerCase()===key);
+  if (custom) return {product,target:custom,source:'custom'};
+  const target=products.get(key);
+  return {product,target:target || 'legacy',source:target ? 'builtin' : 'fallback'};
+}
 export const DEFAULTS = {
   dns:'client', local:'223.5.5.5', remote:'https://1.1.1.1/dns-query',
   ipv6:'client', udpPolicy:'rules', sniff:false, ncsi:false, gameIP:false
@@ -34,9 +60,10 @@ export function validClient(target, value) {
 }
 
 export function validNetwork(value) {
-  if (!only(value,['target','clients','udp'])) return false;
-  const {target='mihomo',clients={},udp=[]} = value;
-  return TARGETS.includes(target) && only(clients,TARGETS)
+  if (!only(value,['target','clients','udp','aliases','recordUA'])) return false;
+  const {target='mihomo',clients={},udp=[],aliases={},recordUA=false} = value;
+  return validAliases(aliases) && typeof recordUA==='boolean'
+    && TARGETS.includes(target) && only(clients,TARGETS)
     && Object.entries(clients).every(([id,settings]) => validClient(id,settings))
     && Array.isArray(udp) && udp.length <= 200 && udp.every(v => ['auto','off','xudp'].includes(v));
 }
