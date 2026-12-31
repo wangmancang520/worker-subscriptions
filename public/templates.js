@@ -15,7 +15,7 @@ export const CHOICES = {
 };
 // Order is the canonical order in the stored string. `included`: the size
 // already has it built in. `only`: the sizes it can be added to. `tweak`: a
-// special optimization (src/tweaks.js) rather than extra groups.
+// platform split with independent groups (src/tweaks.js).
 export const EXTRAS = [
   {id: 'regions', included: ['full']},
   {id: 'ai', included: ['full']},
@@ -53,7 +53,7 @@ const LEGACY = {
 };
 export const DEFAULT_TEMPLATE = 'full.manual.standard+steam';
 // Add-on ids that were renamed. wmc (👑 王满仓大王定制规则) added a Steam store
-// group; its sign-in and download rules live on as Steam 连接优化.
+// group; its sign-in and download rules live on as Steam 精细分流.
 const RENAMED = {wmc: 'steam'};
 
 // Returns {size, mode, ads, extras} or null. Add-ons a size already includes

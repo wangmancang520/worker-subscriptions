@@ -225,3 +225,11 @@ button.link:hover:not(:disabled) { color: var(--text); }
 .node-udp-label { margin: 0; flex-wrap: wrap; }
 .node-udp-label select { height: 32px; }
 #network-error { margin: 8px 0 0; }
+
+.route-examples { font-size: .84rem; margin: 10px 0; overflow-wrap: anywhere; }
+.route-examples summary { cursor: pointer; font-weight: 600; }
+.route-examples > div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; padding: 7px 4px; }
+.route-examples > div:nth-child(odd) { background: var(--bg); }
+@media (max-width: 620px) {
+  .route-examples > div { grid-template-columns: 1fr; gap: 3px; }
+}

@@ -1,16 +1,10 @@
-// Special optimizations: DIRECT rules placed ahead of every template rule, so
-// they hold whatever the template's groups are switched to. They add no
-// groups. Each one is an add-on in public/templates.js (EXTRAS, tweak: true).
-// Limit suffix matches to dedicated domains: anything not listed keeps the template's routing.
-
-// Steam sign-in and game downloads. Store (store/checkout.steampowered.com,
-// steamstatic.com), community (steamcommunity.com, steam-chat.com) and
-// workshop/user content (steamusercontent.com) are deliberately not listed.
-const STEAM = [
+const LOGIN = [
   'DOMAIN,login.steampowered.com',           // web and client sign-in
   'DOMAIN,api.steampowered.com',             // Web API used by the client
   'DOMAIN-SUFFIX,cm.steampowered.com',       // connection managers
   'DOMAIN-SUFFIX,steamserver.net',           // connection managers
+];
+const DOWNLOAD = [
   'DOMAIN-SUFFIX,steamcontent.com',          // game content
   'DOMAIN,steampipe.akamaized.net',          // game content (Akamai)
   'DOMAIN,steampipe-kr.akamaized.net',
@@ -33,7 +27,6 @@ const STEAM = [
 ];
 
 // Epic manifest services and downloads (khzw/my-clash-rules game_download.list).
-// Leave account authentication and the store on the template's routes.
 const EPIC = [
   'DOMAIN,artifact-delivery-service-public-prod.ol.epicgames.com',
   'DOMAIN,launcher-public-service-prod06.ol.epicgames.com',
@@ -43,10 +36,26 @@ const EPIC = [
   'DOMAIN-SUFFIX,epicgamescdn.com'
 ];
 
-const direct = rules => rules.map(rule => `${rule},DIRECT`);
-export const TWEAKS = {steam: direct(STEAM), epic: direct(EPIC)};
+// Each platform owns its general provider and any more specific services.
+// Only the latter are candidates for the optional real-IP filter.
+export const PLATFORMS = {
+  steam: {
+    name:'🕹️ Steam', provider:'Ruleset/Steam.list',
+    services:[
+      {name:'🔑 Steam 登录', matches:LOGIN},
+      {name:'📥 Steam 下载', matches:DOWNLOAD, provider:'Ruleset/SteamCN.list'}
+    ]
+  },
+  epic: {
+    name:'🕹️ Epic Games', provider:'Ruleset/Epic.list',
+    services:[{name:'📥 Epic 下载', matches:EPIC}]
+  }
+};
 
-export function applyTweaks(config, options) {
-  const rules = options.extras.flatMap(id => TWEAKS[id] || []);
-  return rules.length ? {...config, rules: [...rules, ...config.rules]} : config;
+export function gameDomains(extras) {
+  return extras.flatMap(id => PLATFORMS[id]?.services ?? []).flatMap(service =>
+    service.matches.map(match => {
+      const [type, domain] = match.split(',');
+      return type === 'DOMAIN-SUFFIX' ? '+.' + domain : domain;
+    }));
 }

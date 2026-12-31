@@ -1,17 +1,13 @@
 import {DEFAULTS,validClient} from '../public/network.js';
-import {TWEAKS} from './tweaks.js';
+import {gameDomains} from './tweaks.js';
 
 const NCSI = ['dns.msftncsi.com','www.msftncsi.com','ipv6.msftncsi.com','www.msftconnecttest.com','ipv6.msftconnecttest.com'];
 const LAN = ['+.lan','+.local','+.home.arpa','localhost'];
 
 function dnsConfig(config, settings, stash, extras) {
   const {dns,local,remote,ncsi,gameIP,ipv6} = settings;
-  const games = extras.flatMap(id => TWEAKS[id] || []).map(rule => {
-    const [type,domain] = rule.split(',');
-    return type === 'DOMAIN-SUFFIX' ? '+.' + domain : domain;
-  });
   const exceptions = [...LAN,...(ncsi ? NCSI : [])];
-  const localDomains = ['+.cn',...exceptions,...games];
+  const localDomains = ['+.cn',...exceptions];
   if (config['rule-providers'].ChinaDomain) localDomains.push('rule-set:ChinaDomain');
   return {
     ...(!stash ? {enable:true,'enhanced-mode':dns === 'fake' ? 'fake-ip' : 'redir-host'} : {}),
@@ -19,7 +15,7 @@ function dnsConfig(config, settings, stash, extras) {
     nameserver:[remote],
     'proxy-server-nameserver':[local],
     'nameserver-policy':Object.fromEntries(localDomains.map(domain => [domain,local])),
-    ...(dns === 'fake' ? {'fake-ip-filter':[...exceptions,...(gameIP ? games : [])]} : {})
+    ...(dns === 'fake' ? {'fake-ip-filter':[...exceptions,...(gameIP ? gameDomains(extras) : [])]} : {})
   };
 }
 

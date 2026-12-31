@@ -35,18 +35,23 @@ test(`all ${combos.length} template combinations produce valid configs`,()=>{
     assert.equal(groupsOf(config).includes('🔮 负载均衡'),options.mode==='multi',id);
     assert.equal(groupsOf(config).includes('🆎 AdBlock'),options.ads==='plus',id);
     assert.equal(config['proxy-groups'].some(g=>g.proxies.join()==='REJECT,DIRECT'),options.ads!=='off',id);
-    assert.equal(config.rules[0]==='DOMAIN,login.steampowered.com,DIRECT',options.extras.includes('steam'),id);
-    assert.equal(config.rules.includes('DOMAIN,launcher-public-service-prod06.ol.epicgames.com,DIRECT'),options.extras.includes('epic'),id);
+    assert.equal(config.rules.includes('DOMAIN,login.steampowered.com,🔑 Steam 登录'),options.extras.includes('steam'),id);
+    assert.equal(config.rules.includes('DOMAIN,launcher-public-service-prod06.ol.epicgames.com,📥 Epic 下载'),options.extras.includes('epic'),id);
+    assert.equal(config.rules[0],'RULE-SET,LocalAreaNetwork,🎯 全球直连',id);
+    assert.equal(config.rules[1],'DOMAIN,dl.google.com,'+(options.extras.includes('google')?'📢 谷歌':'🚀 节点选择'),id);
+    assert.equal(config.rules.filter(r=>r.startsWith('RULE-SET,Ruleset-SteamCN,')).length,1,id);
+    assert.equal(config.rules.some(r=>r.startsWith('RULE-SET,UnBan,')),false,id);
+    assert.equal(config.rules.some(r=>r.includes('NOT,((RULE-SET,UnBan))')),options.ads!=='off',id);
     if (options.extras.includes('ai')) assert.ok(groupsOf(config).includes('💬 Ai平台'),id);
     if (options.extras.includes('google')) assert.ok(groupsOf(config).includes('📢 谷歌'),id);
   }
 });
-// Rules and groups match the upstream variant files where the options mirror them.
-test('compositions reproduce upstream variant templates',()=>{
+// Keep upstream groups and provider inventory while applying our own routing policy.
+test('compositions preserve upstream variant groups and provider URLs',()=>{
   const nodes = named('HK 香港','JP 日本','US 美国','SG 新加坡','TW 台湾','KR 韩国','NF Netflix','Music 网易');
   const summary = config => ({
     groups: config['proxy-groups'].map(g=>`${g.name}|${g.type}|${[...g.proxies].sort()}`).sort(),
-    rules: config.rules.map(r=>r.replace(/^RULE-SET,([^,]+)/,(_,key)=>config['rule-providers'][key].url))
+    providers: Object.values(config['rule-providers']).map(p=>p.url).sort()
   });
   for (const [id,file] of [['full-noauto','_Full_NoAuto'],['noauto','_NoAuto'],['mini-noauto','_Mini_NoAuto'],['noreject','_NoReject'],['mini-fallback','_Mini_Fallback'],['mini-multimode','_Mini_MultiMode']])
     assert.deepEqual(summary(convert(nodes,bases[decodeTemplate(id).size],id)),summary(convert(nodes,fixture(file))),id);

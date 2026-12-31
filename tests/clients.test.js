@@ -43,7 +43,7 @@ test('Stash maps credentials, pin and TUIC congestion without changing Mihomo ou
   assert.deepEqual(normal[1],v);
 });
 
-test('DNS follows enabled optimizations and keeps precise host vs suffix scope',()=>{
+test('game groups do not override DNS and real-IP opt-in keeps exact host vs suffix scope',()=>{
   const local='192.168.1.1:5353',remote='https://dns.example.com/dns-query';
   for (const target of TARGETS) {
     const c=render(target,{dns:'fake',local,remote,gameIP:true,ncsi:true,ipv6:'off'});
@@ -56,7 +56,7 @@ test('DNS follows enabled optimizations and keeps precise host vs suffix scope',
     assert.equal(dns['enhanced-mode'],target==='stash'?undefined:'fake-ip');
     assert.equal(dns.enable,target==='stash'?undefined:true);
     for(const domain of ['+.steamcontent.com','login.steampowered.com','+.epicgamescdn.com','dns.msftncsi.com']){
-      assert.equal(policy[domain],local);
+      assert.equal(policy[domain],domain === 'dns.msftncsi.com' ? local : undefined);
       assert.ok(filter.includes(domain));
     }
     assert.ok(!filter.includes('+.steampowered.com'));

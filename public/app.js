@@ -239,12 +239,21 @@ async function loadPreview() {
 function renderPreview(data=preview) {
   preview=data;if(!data)return;
   $('preview-summary').textContent=[t('previewGroups',data.groups.length),t('previewRules',data.rules),data.sample?t('previewSample'):t('previewYours',data.nodes)].join(' · ');
-  // Optimizations add rules, not groups, so they get a line of their own.
-  $('preview-tweaks').replaceChildren(...(data.tweaks||[]).map(tweak=>{
-    const line=document.createElement('p');line.className='preview-tweak';
-    const name=document.createElement('strong');name.textContent=t(`extra_${tweak.id}`);
-    line.append(name,` · ${t('previewTweakRules',tweak.rules)}`);return line;
-  }));
+  const examples=document.createElement('details');
+  examples.className='route-examples';
+  examples.open=$('preview-tweaks').querySelector('details')?.open ?? false;
+  const title=document.createElement('summary');
+  title.textContent=t('previewRoutes');
+  const note=document.createElement('p');note.textContent=t('previewScope');
+  examples.append(title,note);
+  for(const route of data.routes||[]){
+    const row=document.createElement('div');
+    const host=document.createElement('strong');host.textContent=route.host;
+    const path=document.createElement('span');
+    path.textContent=route.path?[route.rule,...route.path,...(route.proxy?[t('routeProxy')]:[])].join(' → '):t('routeUnknown');
+    row.append(host,path);examples.append(row);
+  }
+  $('preview-tweaks').replaceChildren(examples);
   if(data.target){
     const summary=document.createElement('p');summary.className='preview-tweak';
     summary.textContent=[targetName(data.target),clientSummary(data.target),data.fakeExceptions?t('fakeCount',data.fakeExceptions):''].filter(Boolean).join(' · ');

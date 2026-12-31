@@ -1,9 +1,6 @@
-// Builds a routing template from an ACL4SSR base template and the chosen
-// options by editing its ruleset and proxy group lines, so the result goes
-// through the same converter as an upstream file. The edits mirror the upstream
-// variant files (NoAuto, AdblockPlus, MultiCountry, ...) but can be combined.
-// Order matters: add-ons first, then ad blocking, then the selection mode,
-// which rewrites references in every group (including ones added before).
+// Parse once, combine upstream variants, then assign providers and order
+// service rules before the converter validates group references.
+import {PLATFORMS} from './tweaks.js';
 const LIST = 'https://raw.githubusercontent.com/ACL4SSR/ACL4SSR/master/Clash/';
 const TEST = 'http://www.gstatic.com/generate_204';
 const AUTO = '♻️ 自动选择', SELECT = '🚀 节点选择', MANUAL = '🚀 手动切换', FINAL = '🐟 漏网之鱼', DIRECT_GROUP = '🎯 全球直连';
@@ -37,10 +34,7 @@ function parse(text) {
   }
   return t;
 }
-const serialize = t => [
-  ...t.rulesets.map(r => `ruleset=${r.group},${r.source}`),
-  ...t.groups.map(g => `custom_proxy_group=${[g.name, g.type, ...g.parts].join('`')}`)
-].join('\n');
+
 
 const find = (t, name) => t.groups.find(g => g.name === name);
 function addGroups(t, groups, after) {
@@ -138,9 +132,74 @@ function addFailover(t, groups) {
 
 export function composeTemplate(text, options) {
   const t = parse(text);
+  if (!options) return t;
+  if (t.rulesets.at(-1)?.source !== '[]FINAL' || t.rulesets.slice(0,-1).some(r => r.source === '[]FINAL')) throw new Error('ACL4SSR 模板不完整');
   for (const id of ['regions', 'ai', 'google', 'netflix']) if (options.extras.includes(id)) EXTRA_EDITS[id](t);
   AD_EDITS[options.ads](t);
   MODE_EDITS[options.mode](t);
   for (const g of t.groups) if (REGION_PATTERNS.has(g.name)) g.parts = g.parts.map(p => isPattern(p) ? REGION_PATTERNS.get(g.name) : p);
-  return serialize(t);
+  planRoutes(t, options);
+  return t;
+}
+
+const GAME = '🎮 游戏平台';
+const stages = {
+  lan:0, downloads:1, services:2, ads:3, ai:4, media:5, platforms:6,
+  general:7, games:8, proxy:9, domestic:10, amazon:11, geo:12, final:13
+};
+
+// Preserve upstream order within each stage. Unclassified services stay
+// ahead of the general proxy and domestic catch-alls.
+function stage(r, rejects) {
+  if (r.stage !== undefined) return r.stage;
+  const file = r.source.slice(LIST.length);
+  if (file === 'LocalAreaNetwork.list') return stages.lan;
+  if (rejects.has(r.group)) return stages.ads;
+  if (r.group === '💬 Ai平台') return stages.ai;
+  if (['Ruleset/YouTube.list','Ruleset/Netflix.list'].includes(file)) return stages.media;
+  if (file === 'Ruleset/SteamCN.list') return stages.platforms;
+  if (file === 'Ruleset/AmazonIp.list') return stages.amazon;
+  if (r.group === GAME) return stages.games;
+  if (['ProxyLite.list','ProxyGFWlist.list','ProxyMedia.list'].includes(file)) return stages.proxy;
+  if (['ChinaDomain.list','ChinaCompanyIp.list','ChinaIp.list','Download.list'].includes(file)) return stages.domestic;
+  if (r.source.startsWith('[]GEOIP,')) return stages.geo;
+  if (r.source === '[]FINAL') return stages.final;
+  return stages.general;
+}
+
+function planRoutes(t, options) {
+  const rejects = new Set(t.groups.filter(isRejectGroup).map(g => g.name));
+  const allow = t.rulesets.find(fromList('UnBan.list'));
+  if (allow) {
+    t.rulesets = t.rulesets.filter(r => !fromList('UnBan.list')(r));
+    for (const r of t.rulesets) if (rejects.has(r.group)) r.exclude = allow.source;
+  }
+  const add = (name, source, stage) => t.rulesets.push({...ruleset(name,source),stage});
+  for (const host of ['dl.google.com','dl.l.google.com']) {
+    add(find(t,'📢 谷歌') ? '📢 谷歌' : SELECT, '[]DOMAIN,' + host, stages.downloads);
+  }
+  const games = find(t,GAME);
+  if (games) games.parts = [ref(SELECT), ...games.parts.filter(p => p !== ref(SELECT))];
+  const choices = t.groups.filter(g => REGION_PATTERNS.has(g.name)).map(g => ref(g.name));
+  const groups = [];
+  function selector(name, direct) {
+    const first = direct ? ['[]DIRECT',ref(SELECT)] : [ref(SELECT),'[]DIRECT'];
+    groups.push(group(name,'select',...first,...choices,find(t,MANUAL) ? ref(MANUAL) : '.*'));
+  }
+  for (const id of options.extras) {
+    const platform = PLATFORMS[id];
+    if (!platform) continue;
+    // Move provider ownership instead of adding a second competing route.
+    const owned = [platform.provider,...platform.services.map(s => s.provider).filter(Boolean)];
+    t.rulesets = t.rulesets.filter(r => !owned.some(file => fromList(file)(r)));
+    selector(platform.name,false);
+    for (const service of platform.services) {
+      selector(service.name,true);
+      for (const match of service.matches) add(service.name,'[]' + match,stages.services);
+      if (service.provider) add(service.name,service.provider,stages.services);
+    }
+    add(platform.name,platform.provider,stages.platforms);
+  }
+  addGroups(t,groups,games ? GAME : SELECT);
+  t.rulesets.sort((a,b) => stage(a,rejects) - stage(b,rejects));
 }

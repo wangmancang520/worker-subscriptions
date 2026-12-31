@@ -67,7 +67,7 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
     assert.equal((await call(path,'PUT',{nodes:node,revision:4,template:'full-noauto-steam-web'})).status,200);
     assert.equal((await (await call(path)).json()).template,'full.manual.standard+steam');
     const steamConfig=await (await call(`/${secret}/sub`)).json();
-    assert.equal(steamConfig.rules[0],'DOMAIN,login.steampowered.com,DIRECT');
+    assert.ok(steamConfig.rules.includes('DOMAIN,login.steampowered.com,🔑 Steam 登录'));
     // The store is no longer caught by a broad steampowered.com direct rule.
     assert.ok(!steamConfig.rules.includes('DOMAIN-SUFFIX,steampowered.com,DIRECT'));
     const cdn = 'trojan://pass@example.com:443?type=ws#CDN';
@@ -78,7 +78,7 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
     const saved = await (await call(path)).json();
     assert.equal(saved.template,mixed.template);
     const epicConfig=await (await call(`/${secret}/sub`)).json();
-    assert.equal(epicConfig.rules[0],'DOMAIN,artifact-delivery-service-public-prod.ol.epicgames.com,DIRECT');
+    assert.ok(epicConfig.rules.includes('DOMAIN,artifact-delivery-service-public-prod.ol.epicgames.com,📥 Epic 下载'));
     assert.equal(saved.nodes,mixed.nodes);
     assert.deepEqual(saved.cdnAddresses,mixed.cdnAddresses);
     const cdnPreview = await (await call('/api/preview','POST',mixed)).json();
@@ -96,8 +96,9 @@ test('D1 lifecycle, optimistic concurrency, authorization and stable subscriptio
     // Preview: groups for the editor's nodes, or sample nodes when they are not valid yet.
     const preview=await (await call('/api/preview','POST',{nodes:node,template:'mini.auto.off+epic+steam'})).json();
     assert.equal(preview.sample,false);assert.equal(preview.nodes,1);
-    assert.deepEqual(preview.groups.map(g=>g.name),['🚀 节点选择','♻️ 自动选择','🎯 全球直连','🐟 漏网之鱼']);
-    assert.deepEqual(preview.tweaks,[{id:'steam',rules:22},{id:'epic',rules:6}]);
+    assert.deepEqual(preview.groups.map(g=>g.name),['🚀 节点选择','🕹️ Steam','🔑 Steam 登录','📥 Steam 下载','🕹️ Epic Games','📥 Epic 下载','♻️ 自动选择','🎯 全球直连','🐟 漏网之鱼']);
+    assert.deepEqual(preview.routes.find(r=>r.host==='login.steampowered.com').path,['🔑 Steam 登录','DIRECT']);
+    assert.equal(preview.routes.find(r=>r.host==='store.epicgames.com').proxy,true);
     const sample=await (await call('/api/preview','POST',{nodes:'',template:'full-noauto'})).json();
     assert.equal(sample.sample,true);assert.ok(sample.groups.some(g=>g.name==='🇯🇵 日本节点'&&g.type==='select'));
     assert.equal((await call('/api/preview','POST',{nodes:node,template:'nope'})).status,400);

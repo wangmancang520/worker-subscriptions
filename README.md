@@ -22,7 +22,7 @@
 - **D1 持久化**：数据保存在自己的 Cloudflare 数据库，重新部署 Worker 后仍可使用。
 - **Worker 内转换**：不依赖第三方订阅转换站，不向模板服务器发送节点信息。
 - **ACL4SSR 分流**：保留官方在线模板的策略组与规则顺序，生成 Mihomo rule-providers。
-- **可自由组合的分流模板**：规模、选点方式、广告拦截和附加分组分别选择，实时预览订阅里的分组；另有「特殊优化」可勾选，如 Steam 连接优化和 Epic Games 连接优化。
+- **可自由组合的分流模板**：规模、选点方式、广告拦截和附加分组分别选择，实时预览订阅里的分组；另有「游戏分流」可勾选，如 Steam 精细分流和 Epic 精细分流。
 - **三步完成**：访问密钥 → 节点与模板 → 订阅链接，界面简洁，无多余装饰。
 - **中英文与主题**：自动跟随浏览器语言和系统主题，可随时切换。
 - **明确校验**：错误行、未知参数和不支持的协议直接报错；版本检查防止多页面互相覆盖。
@@ -123,7 +123,7 @@ npm test
 
 1. 打开首页。老用户输入访问密钥并点击「打开」，新用户点击「生成密钥」。
 2. 逐个填写节点的名称（可留空自动命名）和链接，或在链接框一次粘贴多行链接；可拖动调整顺序，关闭「启用」的节点只保存在网站上，不进入订阅。页面会显示数量、类型、格式和重名检查结果。新密钥在保存节点后才写入数据库。
-3. 选择分流模板和目标客户端，按需展开高级网络设置。可切换客户端逐一配置，核对预览后统一保存。新配置默认为完整 + 手动选择 + 标准拦截 + Steam 连接优化。
+3. 选择分流模板和目标客户端，按需展开高级网络设置。可切换客户端逐一配置，核对预览后统一保存。新配置默认为完整 + 手动选择 + 标准拦截 + Steam 精细分流。
 4. 在结果页复制「自动识别」的统一链接，导入各设备。也可选择固定客户端，切换选项只改变待复制的链接。已有集合可直接点「查看订阅」。
 5. 以后通过编辑网址或密钥打开配置，修改并保存，在客户端更新原订阅即可。
 
@@ -160,8 +160,8 @@ npm test
 
 ### 网络选项
 
-- **DNS** 默认由客户端管理。开启分流解析后，`.cn`、ChinaDomain、局域网域名、节点主机名及已启用的 Steam / Epic 优化域名使用第一个上游，其余使用第二个。初始值为 `223.5.5.5` 和 `https://1.1.1.1/dns-query`。支持 IPv4、IPv4 加端口或不带认证和查询串的 HTTPS DoH 地址。有内网域名时请把第一个上游改为可解析这些域名的本地 DNS，避免转发回路。Worker 不代查 DNS。
-- **Fake-IP** 默认排除局域网域名。可让已启用的游戏优化域名也返回真实 IP，范围沿用原有精确或后缀规则。Mihomo 另可选真实 IP 模式。Windows 网络检测开关添加 NCSI 直连规则，在分流 DNS 下也使用第一个上游并返回真实 IP。
+- **DNS** 默认由客户端管理。开启分流解析后，`.cn`、ChinaDomain、局域网域名、节点主机名使用第一个上游，其余使用第二个。初始值为 `223.5.5.5` 和 `https://1.1.1.1/dns-query`。支持 IPv4、IPv4 加端口或不带认证和查询串的 HTTPS DoH 地址。有内网域名时请把第一个上游改为可解析这些域名的本地 DNS，避免转发回路。Worker 不代查 DNS。
+- **Fake-IP** 默认排除局域网域名。可让已启用分流中的 Steam 登录及指定游戏下载域名也返回真实 IP，范围沿用原有精确或后缀规则。Mihomo 另可选真实 IP 模式。Windows 网络检测开关添加 NCSI 直连规则，在分流 DNS 下也使用第一个上游并返回真实 IP。
 - **节点 UDP** 在节点详情中设置，对四种带目标参数的链接共同生效。默认开启，SS、Trojan、VMess、VLESS 可关闭，VMess 和 VLESS 还可选 XUDP。Hysteria2 和 TUIC 沿用协议设置。此项不检测服务器能力，禁用节点 UDP 后，Mihomo 可能继续匹配后续规则。
 - **UDP 流量** 各端默认按模板分流。拒绝 UDP 443 或所有 UDP 的规则优先级最高，包含原本直连的流量。UDP 443 也可能承载非 QUIC 流量。客户端负责接管设备流量。
 - **IPv6 与域名嗅探** 默认省略。显式设置 IPv6 时同步应用到生成的 DNS 段。Mihomo 可开启 HTTP、TLS 和 QUIC 嗅探，保留原目标地址。Stash 不下发 Mihomo 的嗅探配置和增强模式字段。
@@ -183,7 +183,7 @@ Stash 的协议和规则支持取决于客户端版本。请在目标设备核�
 
 ## ACL4SSR 模板
 
-模板以 [ACL4SSR 在线模板](https://github.com/ACL4SSR/ACL4SSR/tree/master/Clash/config) 的精简（Mini）、标准（Online）、完整（Full）三个基础版为底，由 Worker 按所选项目修改分组和规则后生成。修改方式与上游各变体文件一致，但可以自由组合：
+模板以 [ACL4SSR 在线模板](https://github.com/ACL4SSR/ACL4SSR/tree/master/Clash/config) 的精简（Mini）、标准（Online）、完整（Full）三个基础版为底，由 Worker 按所选项目修改分组和规则后生成。生成器统一处理选项组合和规则优先级。
 
 | 项目 | 选择 | 对应上游变体 |
 | --- | --- | --- |
@@ -191,38 +191,41 @@ Stash 的协议和规则支持取决于客户端版本。请在目标设备核�
 | 选点方式 | 自动测速 / 手动选择 / 故障转移 / 多模式 | 默认 / No Auto / Fallback / Multi Mode |
 | 广告拦截 | 关闭 / 标准 / 增强 | No Reject / 默认 / Adblock Plus |
 | 附加分组 | 地区分组、AI 平台（完整版已自带）；Google 细分、Netflix 增强（仅完整版） | Multi Country、AI、Google、Netflix |
-| 特殊优化 | Steam 连接优化、Epic Games 连接优化 | 无，本项目自定义 |
+| 游戏分流 | Steam 精细分流、Epic 精细分流 | 无，本项目自定义 |
 
 编辑页的「订阅预览」由 `POST /api/preview` 按当前节点（无有效节点时用示例节点）实际生成配置，列出每个分组的类型、用途和成员。
-
-与上游文件的差别：地区分组统一使用完整版的 6 个地区，且匹配更严格（英文缩写需单独成词，如 AUS 不算美国、UKR 不算韩国；台湾需匹配地名，「平台」不算）；手动选择时「🚀 节点选择」把 DIRECT 放在最后，避免默认直连；增强拦截把 EasyPrivacy 单独放进「🛡️ 隐私防护」；Google 细分保留 SteamCN 直连；故障转移和负载均衡同时加入「🐟 漏网之鱼」。No Reject、Mini Fallback、Mini Multi Mode 与上游生成结果一致，No Auto 除上述顺序外一致，测试中逐条比对。规则集不指定缓存路径，由 Mihomo 按网址 MD5 命名，避免与同一客户端里其他订阅的同名缓存文件冲突。
 
 模板保存为 `规模.选点.拦截+附加项` 形式的字符串，例如 `full.manual.standard+steam`。旧版本保存的模板 ID（如 `full-noauto`、`mini-ai`）仍可读取，下次保存时转换为新格式。没有匹配节点的地区组会移除并清理引用。基础模板在 Worker 实例内缓存 1 小时，规则转成 Mihomo HTTP rule-providers，由客户端从官方仓库更新。节点不会发送给模板服务器。
 
 本实现不是完整 subconverter INI 解释器，不支持任意自定义模板 URL。模板获取失败返回 502；客户端初次下载规则需要访问 GitHub。
 
-### 特殊优化
+### 分流顺序与预览
 
-ACL4SSR 原版没有的直连规则，可在任何规模上勾选。规则排在所有模板规则之前，不新增分组，所以无论模板里的分组怎么切换都生效；没有列出的域名仍按模板分流。
+Worker 先解析模板，组合分组与规则，再按服务范围排序。客户端明确设置的 UDP 拒绝和 NCSI 规则最优先。之后依次处理局域网、Chrome 下载、游戏登录和下载细分、广告、AI、YouTube 与 Netflix、独立游戏平台、其他服务、通用游戏平台、通用代理列表、国内规则、可选 Amazon IP、GEOIP 和最终兜底。同一层保留原顺序。
 
-**Steam 连接优化**：Steam 登录和游戏下载优先走直连，社区、商店不受影响。
+- Chrome 的 dl.google.com 和 dl.l.google.com 跟随「🚀 节点选择」，开启 Google 细分时跟随「📢 谷歌」。Gemini 优先进入已启用的 AI 分组。
+- UnBan 仅作为广告拦截的排除条件。命中白名单后仍按后续服务分流。关闭拦截不会生成广告列表和 UnBan。
+- Netflix 增强默认关闭。开启后，仍未匹配的 Amazon IP 可能包含其他 AWS 服务。
+- 地区分组按节点名称筛选并移除空组。手动模式优先选择节点。规则列表按来源命名，省略缓存路径以避免不同订阅同名文件冲突。
 
-- 直连：`login.steampowered.com`、`api.steampowered.com`、`*.cm.steampowered.com`、`*.steamserver.net`（登录与连接服务器），`*.steamcontent.com`、`steampipe*.akamaized.net`、`client-update.queniuqe.com`（游戏内容与客户端更新）。
-- 不处理：商店（`store.steampowered.com` 等其他子域名、`steamstatic.com`）、社区（`steamcommunity.com`、`steam-chat.com`）和创意工坊等用户内容（`steamusercontent.com`）。完整规模里它们归「🎮 游戏平台」（默认直连，想走代理时切换这个分组即可，登录和下载不受影响）；精简和标准规模里走「🚀 节点选择」。
-- 国内下载域名参考 [MetaCubeX 国内游戏下载列表](https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/geosite/category-game-platforms-download%40cn.list) 和 [ACL4SSR SteamCN](https://github.com/ACL4SSR/ACL4SSR/blob/master/Clash/Ruleset/SteamCN.list)，精确匹配 13 个额外主机，包括 `dl.steam.clngaa.com`、`st.dl.eccdnx.com` 和 `cdn-ali.content.steamchina.com`。
-- 只处理按域名发起的连接。Steam 客户端直接按 IP 连接的服务器和游戏联机流量不受影响。
-- 网页登录时商店页面按模板分流、登录接口直连，可能出现两个出口。
-- 旧版「👑 王满仓大王定制规则」（`+wmc`）自动转为本项，原来的「🎮 Steam 商店与社区」分组不再生成，商店和社区回到模板分组。
+预览中展开「常用域名的默认分流」，可查看按当前配置与内置 ACL4SSR 快照推演的 TCP 域名路径。只模拟 DOMAIN、DOMAIN-SUFFIX 和 DOMAIN-KEYWORD。客户端历史选择、DNS、IP 匹配、UDP 限制和列表更新都可能改变实际结果。维护者可运行 `node scripts/route-samples.js` 更新快照。预览不会将节点或查询域名发送到上游。
 
-**Epic Games 连接优化**
+### 游戏分流
 
-- 参考 [khzw 的游戏下载规则](https://github.com/khzw/my-clash-rules/blob/main/game_download.list)，让下载清单服务（`artifact-delivery-service-public-prod.ol.epicgames.com` 和 `launcher-public-service-prod06.ol.epicgames.com`）及匹配的腾讯云、Fastly、Akamai 和 `epicgamescdn.com` 下载请求直连。在中国大陆使用时，有助于获取国内下载节点。
-- 账号认证和商店仍按模板分流。需要代理时，完整版可将「🎮 游戏平台」切换到代理。两条清单规则会直连对应主机上的所有请求，如果启动器访问异常，可单独关闭此项。
-- 此项默认关闭，可独立开启（`+epic`）或同时开启两项（`full.manual.standard+steam+epic`）。
+三个规模均可独立开启 `+steam` 和 `+epic`。旧的 `+wmc` 仍映射为 `+steam`。原订阅地址保持有效。新配置默认开启 Steam，Epic 默认关闭。
 
-两项优化都使用设备的本地网络出口。下载地区、DNS、运营商和平台调度都会影响实际下载节点，无法保证命中国内 CDN。
+| 分组 | 默认出口 | 范围 |
+| --- | --- | --- |
+| 🎮 游戏平台 | 节点选择 | 完整版中未单独分组的平台 |
+| 🕹️ Steam | 节点选择 | Steam 列表中的商店、社区等服务 |
+| 🔑 Steam 登录 | DIRECT | 登录、API 和连接服务器 |
+| 📥 Steam 下载 | DIRECT | 游戏内容、指定 CDN、更新和 SteamCN 列表 |
+| 🕹️ Epic Games | 节点选择 | Epic 列表中的商店、账号等服务 |
+| 📥 Epic 下载 | DIRECT | 清单服务及指定 CDN |
 
-规则维护在 `src/tweaks.js` 的 `TWEAKS`；新增优化项时在这里加规则，并在 `public/templates.js` 的 `EXTRAS` 里加一个 `tweak: true` 的选项。
+各组可独立选择直连或代理。关闭平台细分后恢复基础模板的列表归属，包括 SteamCN 走「🎯 全球直连」。客户端可能保留「🎮 游戏平台」之前的手动选择。直接通过 IP 连接的游戏流量不一定命中域名规则。分流开关不再强制指定 DNS，.cn 和 ChinaDomain 等通用解析策略仍生效。
+
+平台规则维护在 `src/tweaks.js`，分组与优先级由 `src/compose.js` 统一生成。
 
 ## 文件与接口
 
@@ -235,7 +238,7 @@ ACL4SSR 原版没有的直连规则，可在任何规模上勾选。规则排在
 | `src/compose.js` | 按所选项目修改基础模板 |
 | `migrations/` | D1 表结构 |
 | `GET /api/profiles/:secret` | 读取节点、模板、网络设置及版本 |
-| `POST /api/preview` | 预览目标客户端的分组、规则数量和真实 IP 例外数量（同源） |
+| `POST /api/preview` | 预览常用域名的默认路径、目标客户端分组、规则数量和真实 IP 例外数量（同源） |
 | `PUT /api/profiles/:secret` | `{nodes, revision, template, cdnAddresses, network}`，创建 revision=0，更新使用读取到的版本 |
 | `GET /:secret/sub` | 支持可选的 `target` 参数，也支持 HEAD |
 
